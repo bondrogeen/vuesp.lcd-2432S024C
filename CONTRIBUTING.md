@@ -14,8 +14,8 @@ Thank you for your interest in contributing! This document provides guidelines f
 1. **Fork the repository** on GitHub
 2. **Clone your fork**:
    ```bash
-   git clone https://github.com/YOUR_USERNAME/vuesp.git
-   cd vuesp
+   git clone https://github.com/YOUR_USERNAME/vuesp.lcd-2432S024C.git
+   cd vuesp.lcd-2432S024C
    ```
 3. **Create a feature branch**:
    ```bash
@@ -27,7 +27,7 @@ Thank you for your interest in contributing! This document provides guidelines f
 ### Before You Start
 
 1. Read [DEVELOPMENT.md](./DEVELOPMENT.md)
-2. Set up environment: `npm install` in `vue/` directory
+2. Set up environment: `cd vue && npm ci`
 3. Set `VITE_IP` in `.env` to your device IP
 
 ### Making Changes
@@ -37,14 +37,15 @@ Thank you for your interest in contributing! This document provides guidelines f
    - Write clear commit messages (see below)
 
 2. **Keep code consistent**
-   - Frontend: Run `npm run format` and `npm run lint`
+   - Frontend: Run `npm run format` and `npm run lint` from `vue/`
    - Backend: Follow existing code style
    - Use TypeScript for type safety
 
 3. **Test your changes**
-   - Build frontend: `npm run build-web`
-   - Type check: `npm run typecheck`
-   - Test on actual device before submitting
+   - Run the checks listed in [Before Submitting PR](#before-submitting-pr)
+   - Build web UI with `npm run build-web`
+   - Build firmware for both supported PlatformIO environments: `esp32` (ILI9341) and `esp32-st7789` (ST7789)
+   - Test on actual ESP32-2432S024C hardware before submitting
 
 ### Commit Messages
 
@@ -93,11 +94,13 @@ Add troubleshooting section and clarify VITE_IP configuration.
 
 1. **Run checks**:
    ```bash
-   cd vue
-   npm run check
-   npm run typecheck
-   npm run build-web
+   cd vue && npm ci && npm run check && npm run bytecode:check && npm run test:script && npm run tests && npm run build-web
+   cd ..
+   pio run -e esp32
+   pio run -e esp32-st7789
+   pio run -e <env> -t buildfs
    ```
+   From the repository root, you can also run `npm run sync:check`.
 
 2. **Update documentation** if needed:
    - README.md for user-facing changes
@@ -105,8 +108,8 @@ Add troubleshooting section and clarify VITE_IP configuration.
    - Comments for complex logic
 
 3. **Test thoroughly**:
-   - Test on target device
-   - Try different platforms (esp32, esp8266, pico32)
+   - Test on target device ESP32-2432S024C
+   - Test both supported PlatformIO environments: `esp32` (ILI9341) and `esp32-st7789` (ST7789)
    - Test both with and without authentication
 
 ### Pull Request Template
@@ -144,7 +147,7 @@ How was this tested?
 
 - **Security**: No vulnerabilities or unsafe patterns
 - **Performance**: No unnecessary work or blocking operations
-- **Compatibility**: Works on supported platforms
+- **Compatibility**: Works on supported environments (`esp32`, `esp32-st7789`)
 - **Style**: Matches project conventions
 - **Testing**: Properly tested
 
@@ -158,15 +161,15 @@ How was this tested?
 
 ### Build Fails in CI
 
-- Clear cache: `rm -rf build node_modules`
-- Rebuild: `npm install && npm run build-web`
+- Clear cache: `rm -rf build vue/node_modules`
+- Rebuild: `cd vue && npm ci && npm run build-web`
 - Check error messages for specifics
 
 ### TypeScript Errors
 
 Run locally:
 ```bash
-npm run typecheck
+cd vue && npm run typecheck
 ```
 
 Fix issues in code, not in config files.
@@ -175,7 +178,7 @@ Fix issues in code, not in config files.
 
 Auto-fix:
 ```bash
-npm run lint
+cd vue && npm run lint
 ```
 
 Review changes to ensure they're correct.
@@ -188,7 +191,7 @@ Review changes to ensure they're correct.
 2. Include:
    - Exact error message
    - Steps to reproduce
-   - Device info (ESP32, ESP8266, etc)
+   - Device info (ESP32-2432S024C, display driver ILI9341/ST7789)
    - Firmware version
    - Browser console errors
 

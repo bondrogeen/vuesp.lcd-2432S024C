@@ -3,7 +3,9 @@
 #include <stddef.h>
 
 #include "../diag/diag.h"
+#include "../utils/log.h"
 #include "../utils/text.h"
+#include "../webserver/webserver.h"
 
 uint8_t tasks[KEY_END];
 
@@ -11,11 +13,12 @@ Scan scan = {KEY_SCAN, 0, 0, 0, 0, 0, ""};
 char safePass[32];
 Files files = {KEY_FILES, 0, 0, 0, 0, ""};
 Port port = {KEY_PORT, 0, 0, 0};
+
+static uint32_t infoClient = 0;
+static uint32_t fileClient = 0;
 Message message = {KEY_MESSAGE, MESSAGE_TYPE_LOG};
 
 void onWsEventTasks(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
-  if (task == KEY_SCREEN) return;
-
   AwsFrameInfo* info = (AwsFrameInfo*)arg;
   tasks[task] = true;
   if (task == KEY_SETTINGS && info->len == sizeof(settings)) {
@@ -32,52 +35,22 @@ void onWsEventTasks(void* arg, uint8_t* data, size_t len, uint32_t clientId, uin
   if (task == KEY_PORT && info->len == sizeof(port)) {
     memcpy(&port, data, sizeof(port));
   }
-  if (task == KEY_MESSAGE && info->len == sizeof(message)) {
-    memcpy(&message, data, sizeof(message));
-  }
+#if VUESP_DISCOVERY
   if (task == KEY_DISCOVERY && info->len == sizeof(discovery)) {
     memcpy(&discovery, data, sizeof(discovery));
   }
-  if (task == KEY_INFO && info->len == sizeof(infoFS)) {
-    diagSetDiagnostics(data[offsetof(Info, diagnostics)]);
+#endif
+  if (task == KEY_INFO) {
+    infoClient = clientId;
+    if (info->len == sizeof(infoFS)) {
+      diagSetDiagnostics(data[offsetof(Info, diagnostics)]);
+    }
   }
+  if (task == KEY_FILES) fileClient = clientId;
 }
 
 #define FILE_LIST_BATCH 4
 
-#if defined(ESP8266)
-static Dir fileDir;
-static bool fileListing = false;
-
-static void fileListBegin(const char* name) {
-  fileDir = Dir();
-  fileDir = LittleFS.openDir(name);
-  fileListing = true;
-}
-
-static bool fileListPoll() {
-  if (!fileListing) return false;
-
-  uint8_t count = 0;
-  while (count < FILE_LIST_BATCH && fileDir.next()) {
-    memset(files.name, 0, sizeof(files.name));
-    fileDir.fileName().toCharArray(files.name, sizeof(files.name));
-    files.size = fileDir.fileSize();
-    files.isFile = fileDir.isFile();
-    files.isDir = fileDir.isDirectory();
-    wsSend((uint8_t*)&files, sizeof(files));
-    yield();
-    count++;
-  }
-
-  if (count < FILE_LIST_BATCH) {
-    fileListing = false;
-    fileDir = Dir();
-  }
-  return fileListing;
-}
-
-#elif defined(ESP32)
 static File fileRoot;
 static File fileEntry;
 static bool fileListing = false;
@@ -103,7 +76,7 @@ static bool fileListPoll() {
     files.size = fileEntry.size();
     files.isFile = !fileEntry.isDirectory();
     files.isDir = fileEntry.isDirectory();
-    wsSend((uint8_t*)&files, sizeof(files));
+    wsSendTo(fileClient, (uint8_t*)&files, sizeof(files));
     yield();
     fileEntry = fileRoot.openNextFile();
     count++;
@@ -115,7 +88,6 @@ static bool fileListPoll() {
   }
   return fileListing;
 }
-#endif
 
 #define SCAN_TIMEOUT_MS 20000
 #define SCAN_RESULT_BATCH 4
@@ -128,13 +100,12 @@ static int scanIndex = 0;
 static void scanWiFiStart() {
   if (scanPending) return;
 
-#if defined(ESP32)
+  // Scanning is not available in pure AP mode. Switch to AP+STA so the setup
+  // page can list networks while the device is still reachable over its AP.
+  if (WiFi.getMode() == WIFI_MODE_AP) WiFi.mode(WIFI_MODE_APSTA);
   // max_ms_per_chan × 20 = core scan timeout; the default 300 ms gives 6 s,
   // which is too short for a busy 2.4 GHz band.
   const int started = WiFi.scanNetworks(true, false, false, 1000);
-#else
-  const int started = WiFi.scanNetworks(true);
-#endif
   if (started == WIFI_SCAN_RUNNING || started >= 0) {
     scanPending = true;
     scanStartedAt = millis();
@@ -211,7 +182,7 @@ void loopTask(uint32_t now) {
   if (tasks[KEY_INFO]) {
     getInfo(&infoFS);
     diagFillInfo(infoFS);
-    wsSend((uint8_t*)&infoFS, sizeof(infoFS));
+    wsSendTo(infoClient, (uint8_t*)&infoFS, sizeof(infoFS));
     tasks[KEY_INFO] = false;
   }
   if (tasks[KEY_FILES]) {
@@ -221,7 +192,7 @@ void loopTask(uint32_t now) {
   fileListPoll();
   if (tasks[KEY_REBOOT]) {
 #if VUESP_LOG_LEVEL >= 1
-    Serial.println("[boot] restart requested");
+    VUESP_LOGLN(1, "[boot] restart requested");
 #endif
     // Give the async web task time to flush the OTA/reboot HTTP response
     // before restarting. On ESP32 the handler runs in a separate task, so an
@@ -235,12 +206,10 @@ void loopTask(uint32_t now) {
     scanWiFiStart();
   }
   scanWiFiPoll();
-  if (tasks[KEY_MESSAGE]) {
-    tasks[KEY_MESSAGE] = false;
-    eventRunner();
-  }
+#if VUESP_DISCOVERY
   if (tasks[KEY_DISCOVERY]) {
     tasks[KEY_DISCOVERY] = false;
     commDiscovery();
   }
+#endif
 }

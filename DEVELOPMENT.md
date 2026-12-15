@@ -1,10 +1,10 @@
 # Vuesp Development Guide
 
-Complete guide for developing and contributing to the Vuesp project.
+Guide for developing `vuesp.lcd-2432S024C` (Vuesp firmware **6.10.0**, web UI **6.10.0**, `vuesp-components@6.6.0`).
 
 ## Prerequisites
 
-- Node.js >= 20 and npm >= 10
+- Node.js 24 (CI) / >= 22.18 and npm >= 10
 - Python 3.8+
 - PlatformIO Core
 - Git
@@ -12,25 +12,73 @@ Complete guide for developing and contributing to the Vuesp project.
 ## Project Structure
 
 ```
-vuesp/
-├── src/              # C++ firmware source
-│   ├── const/        # Constants and struct definitions
-│   ├── include/      # Header files
-│   └── *.cpp         # Implementation files
-├── vue/              # Vue 3 web frontend
-│   ├── src/
-│   │   ├── pages/    # Page components
-│   │   ├── components/
-│   │   ├── stores/   # Pinia state management
-│   │   ├── composables/
-│   │   └── assets/
-│   └── public/       # Static assets (default.json with struct)
-├── data/
-│   └── www/          # Built web files (LittleFS)
-├── firmware/         # Compiled firmware binaries
-├── platformio.ini    # PlatformIO configuration
-└── vite.config.ts    # Vite build configuration
+vuesp.lcd-2432S024C/
+├── vuesp.config.yaml       # single project config (features, storage, script, web, firmware version)
+├── vuesp.json              # repository metadata
+├── platformio.ini          # envs: esp32 (ILI9341), esp32-st7789 (ST7789)
+├── platformio.generated.ini# generated default_envs/build_src_filter
+├── config/
+│   ├── modules/*.yaml      # module descriptions and firmware/web wiring
+│   ├── modules.modbus/...  # optional module metadata (disabled here)
+│   └── project.resolved.json
+├── scripts/
+│   ├── generators/         # config, manifest, default scripts, data-schema, bytecode-vectors
+│   ├── defaults/*.js       # factory scripts compiled into src/generated/defaultScripts.h
+│   ├── compile-script.mjs  # CLI VBC1 compiler
+│   └── script.sh           # full build helper
+├── src/
+│   ├── config/             # ConfigStore + ConfigFormat (binary /tmp/config.bin, CRC-32)
+│   ├── const/              # protocol.h, generated protocol header, features.h
+│   ├── runner/bytecode/    # VBC1 compiler runtime, VM, verifier, pack, HTTP API
+│   ├── storage/            # sd_manager + storage_web (/api/sd, /api/copy)
+│   ├── files/              # LittleFS helpers + files_web (/api/fs)
+│   ├── screen/ display/ touch/ speaker/  # board modules
+│   ├── webserver/          # HTTP /api, WebSocket /esp, auth middleware
+│   ├── tests/              # host C++ unit tests + Makefile
+│   └── generated/          # generated headers (vuespConfig.h, scriptManifest.h, ...)
+├── vue/                    # Vue 3 + TypeScript + Tailwind 4 web UI
+│   ├── src/pages/, components/, composables/, stores/, lib/script/
+│   ├── json/               # dashboard.json, suggestions.json, locales, constants
+│   ├── public/             # default.json and recovery assets
+│   └── scripts/            # protocol-and-json, compress, protocol helpers, screenshot mock
+└── data/www/               # built web files for LittleFS
 ```
+
+Generated files must not be edited by hand:
+
+- `src/generated/vuespConfig.h`, `scriptManifest.h`, `defaultScripts.h`, `gpioConfig.h`, `protocol.modules.h`
+- `vue/src/generated/*`, `vue/json/menu.json`, `vuesp.config.schema.json`, `platformio.generated.ini`
+- `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts`, `vue/public/default.json` (from `protocol`)
+
+## Configuration
+
+Edit `vuesp.config.yaml` and regenerate:
+
+```bash
+cd vue
+npm run config
+```
+
+Useful checks:
+
+```bash
+npm run config:check
+npm run manifest:check
+npm run default-scripts:check
+npm run data-schema:check
+npm run protocol:check
+npm run bytecode:check
+```
+
+Current project config highlights:
+
+- `project.firmwareVersion: "6.10.0"`, `project.board: esp32`;
+- features: `script`, `dashboard`, `discovery`, `storage`; `modbus`, `serial`, `ethernet` disabled;
+- storage: `fs: true`, SD enabled on SPI `cs: 5`, `frequency: 4000`;
+- `script` limits and manifest: 12 functions, 9 events (platform functions/events in `vuesp.config.yaml`);
+- `web.dashboard.cards` includes `palette` (`CardPalette` from `vuesp-components@6.6.0`).
+
+`vue/json/suggestions.json` contains only platform-specific functions/events (`sshow`, `snext`, `sprev`, `sindex`, `sval`, `sreset`, `srefresh`; `screen`, `swipe`, `touch`) without duplicating global manifest entries.
 
 ## Frontend Development
 
@@ -38,21 +86,17 @@ vuesp/
 
 ```bash
 cd vue
-npm install
+npm ci
 ```
 
 ### Environment Configuration
 
-Create `.env` file:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` to set your device IP:
+Create `.env` (excluded from git) to point the dev server at a device:
 
 ```env
 VITE_IP=192.168.1.100
+VITE_AUTH_LOGIN=admin
+VITE_AUTH_PASSWORD=admin
 ```
 
 ### Development Server
@@ -61,186 +105,219 @@ VITE_IP=192.168.1.100
 npm run dev
 ```
 
-Access at http://localhost:5173/
+Vite runs on port 3000 and proxies `/api` and `/esp` to `VITE_IP`. `npm run dev:mock` starts the mock device and Vite without hardware.
 
 ### Code Quality
 
-**TypeScript checking**:
 ```bash
+npm run check           # config/manifest/default-scripts/data-schema/protocol + typecheck + lint
 npm run typecheck
-```
-
-**ESLint**:
-```bash
-npm run lint        # Show violations
-npm run lint:fix    # Fix automatically
-```
-
-**Prettier formatting**:
-```bash
+npm run lint            # or npm run lint:fix
 npm run format
+npm run bytecode:check
+npm run test:script     # node --test: script compiler, modbus utils, WebSocket tests
+npm run tests           # C++ host tests (make -C ../src/tests run)
+npm run build-web
 ```
 
-**Run all checks**:
+Full local CI chain:
+
 ```bash
+cd vue
+npm ci
 npm run check
+npm run bytecode:check
+npm run test:script
+npm run tests
+npm run build-web
+cd ..
+~/.platformio/penv/bin/pio run -e esp32
+~/.platformio/penv/bin/pio run -e esp32-st7789
+~/.platformio/penv/bin/pio run -e esp32 -t buildfs
+~/.platformio/penv/bin/pio run -e esp32-st7789 -t buildfs
 ```
 
 ### Building
 
-**Web only**:
+**Web only** (`vue-tsc -b`, Vite build and gzip compression):
+
 ```bash
 npm run build-web
 ```
 
-**Full build with firmware**:
+**Full build** (scripts, web, both PlatformIO envs, firmware copy):
+
 ```bash
 npm run build
 ```
 
-### Screenshots
-
-Screenshots for the README live in `github/images/screen`. Regenerate them
-without a device:
+### Script compiler CLI
 
 ```bash
-npm run screen:install   # once: downloads the Playwright Chromium build
+node scripts/compile-script.mjs source.js out.vbc
+```
+
+Scripts use the JavaScript-like VBC1 source language; the manifest comes from `vuesp.config.yaml` via `src/generated/scriptManifest.h` / `vue/src/generated/scriptManifest.ts`.
+
+### Screenshots
+
+Screenshots for the README live in `github/images/screen`. Regenerate them without a device:
+
+```bash
+cd vue
+npm run screen:install   # once: downloads Playwright Chromium
 npm run screen           # all screens, dark theme, English UI
 ```
 
-The command starts a mock device (binary WebSocket protocol + `/fs` endpoints),
-starts Vite in `screen` mode and captures the main pages:
+The mock device (`scripts/screen/mock-device.mjs`) uses the binary WebSocket protocol and `/api/*` endpoints; Vite runs in `screen` mode. Options:
 
 ```bash
-npm run screen -- dashboard gpio         # only selected screens
-npm run screen -- --theme=light          # light theme
-npm run screen -- --locale=ru            # Russian UI
+npm run screen -- dashboard gpio
+npm run screen -- --theme=light
+npm run screen -- --locale=ru
 npm run screen -- --width=1440 --height=900 --scale=2
-npm run screen -- --out=/tmp/screens     # custom output directory
-```
-
-To capture the real device UI instead of the mock:
-
-```bash
+npm run screen -- --out=/tmp/screens
 npm run screen -- --base-url=http://192.168.1.100
 ```
 
-The mock data is generated from `public/default.json`, so run
-`npm run struct-and-json` first if the firmware struct changed.
-
-The same tool can capture screenshots for a device project. Run it from the
-device's `vue/` directory and point `VUESP_SCREEN_ROOT` at that directory:
+Standalone mock:
 
 ```bash
-cd ../vuesp-devices/vuesp.cam/vue
-VUESP_SCREEN_ROOT="$PWD" \
-  node ../../../vuesp/vue/scripts/screen/capture.mjs --out=../github/images/screen
-```
-
-The mock reads the firmware version from the project's `platformio.ini`, so the
-captured status panel matches the device version. For BMS projects it also
-fills realistic voltage, cell, temperature and capacity values.
-
-The mock can also be started standalone for UI work:
-
-```bash
-npm run screen:mock   # only the mock device
-npm run dev:mock      # mock device + Vite dev server, no hardware needed
+npm run screen:mock
+npm run dev:mock
 ```
 
 ### Public demo
 
-The site demo is a static build of this UI with a browser-side device mock:
-
 ```bash
+npm run build:demo
 npm run demo
 ```
 
-The command regenerates `public/default.json` from `src/const/struct.h`, builds
-with `--mode demo`, and copies the result to
-`../vuesp.ru/public/demo-app`. It reads the dashboard, scripts and firmware
-version from the current repository, so rebuild the demo after changing the
-firmware struct or dashboard.
+The demo build uses `--mode demo` with the browser-side mock in `vue/src/demo/runtime.ts` (including `/api/vm/*`, `/api/fs`, `/api/screens*`, `/api/update` stubs) and copies `demo-dist` to `../vuesp.ru/public/demo-app` on `npm run sync:demo`.
 
 ## Backend Development
 
 ### PlatformIO Setup
 
 ```bash
-pio project init --ide vscode
-pio run -e esp32 -t build
+pio run -e esp32
+pio run -e esp32-st7789
 ```
 
-### Supported Platforms
+### Supported Environments
 
-- `esp32` - ESP32
-- `esp32-c3-devkitm-1` - ESP32-C3-DevKitM-1
-- `esp8266` - ESP8266
-- `pico32` - Raspberry Pi Pico W (RP2040)
+- `esp32` — ESP32 DevKit with **ILI9341** TFT (default env).
+- `esp32-st7789` — same board with **ST7789** TFT.
+
+Both envs share TFT pins/flags from `[lcd]` in `platformio.ini` and differ only by `-D ILI9341_DRIVER=1` / `-D ST7789_DRIVER=1`. `platformio.generated.ini` supplies `default_envs` and `build_src_filter` (excludes `src/tests/*` and disabled `modbus`/`serial` sources).
 
 ### Building Firmware
 
 ```bash
-# Build for specific platform
-pio run -e esp32
-
-# Build and upload to device
-pio run -e esp32 -t upload
-
-# Clean build
-pio run -e esp32 -t clean
+~/.platformio/penv/bin/pio run -e esp32
+~/.platformio/penv/bin/pio run -e esp32 -t buildfs
+~/.platformio/penv/bin/pio run -e esp32 -t upload
+~/.platformio/penv/bin/pio run -e esp32 -t uploadfs
 ```
+
+Replace `esp32` with `esp32-st7789` for the ST7789 panel.
+
+> `uploadfs` recreates LittleFS and wipes `/tmp/config.bin`, `/screens.cfg`, `/images` and `/www/scripts.bc`. Upload individual web files via `POST /api/fs` to keep device state.
 
 ### Debugging
 
-**Serial monitor**:
 ```bash
-pio device monitor -p /dev/ttyUSB0 -b 115200
+~/.platformio/penv/bin/pio device monitor -p /dev/ttyUSB0 -b 115200
 ```
+
+Logging level is configured by `logging.level` in `vuesp.config.yaml` (`VUESP_LOG_LEVEL`, 0–3).
 
 ## WebSocket Protocol
 
 Binary protocol over WebSocket at `/esp`:
 
-- First byte: command/task ID
-- Remaining bytes: struct data (defined in `src/const/struct.h`)
+- first byte: task/key id (`KEY_*` from `src/const/protocol.h`; e.g. `KEY_DISPLAY=22`, `KEY_SPEAKER=23`, `KEY_SCREEN=24`);
+- remaining bytes: packed struct data (definitions in `src/const/protocol.h`, layout checks in `src/const/protocol.generated.h`).
 
 ### Message Flow
 
-1. Client connects to `ws://device:80/esp`
-2. Server sends device info (task ID = 1)
+1. Client connects to `ws://device/esp`
+2. Server sends device/info structs
 3. Client sends commands (struct-encoded binary)
 4. Server responds with updated state
 
+### HTTP API
+
+All HTTP routes live under `/api`:
+
+- `/api/fs` — LittleFS file manager
+- `/api/sd/*`, `/api/copy` — SD card and cross-storage copy
+- `/api/update` — OTA firmware/`littlefs.bin`
+- `/api/vm/*` — script capabilities, list, bytecode upload/download
+- `/api/screens*` — screens layout, image upload/serve/delete, activate/state/reset/probe
+- `/recovery`, `/` — recovery page and static web UI
+
 ### Authentication
 
-Optional HTTP Basic Auth:
-- Control via `settings.authMode` in device
-- Required for `/update`, `/fs`, `/recovery` endpoints if enabled
+HTTP Basic Auth is controlled by `settings.authMode` (enabled by default by `network.auth.enabled: true`, login/password `admin`/`admin` — change in Settings/config). The auth middleware is registered on the AsyncWebServer in `src/webserver/webserver.cpp`.
+
+## Testing
+
+### Frontend
+
+```bash
+cd vue
+npm run typecheck
+npm run lint
+npm run test:script
+npm run build-web
+```
+
+`npm run test:script` runs Node tests in `src/lib/script/*.test.ts`, `src/utils/*.test.ts` and `src/stores/*.test.ts` (compiler/decompiler round-trips, bytecode vectors, Modbus codec/bank/frame/mask, WebSocket store).
+
+### Backend (host C++)
+
+```bash
+make -C src/tests CXX=g++ all
+make -C src/tests CXX=g++ run
+make -C src/tests clean
+```
+
+Tests: `test_bytecode`, `test_bytecode_pack`, `test_data`, `test_bytecode_json`, `test_modbus`, `test_config_format`. Fixtures: `src/tests/fixtures/bytecode_vectors.h`.
+
+### Bytecode fixtures
+
+```bash
+node scripts/generators/bytecode-vectors.mjs
+node scripts/generators/bytecode-vectors.mjs --check
+```
 
 ## Contributing
 
 ### Code Style
 
 **Frontend**:
-- Use TypeScript with strict mode
-- Vue 3 Composition API
-- Tailwind CSS for styling
-- Prettier for formatting
-- ESLint for linting
+- TypeScript strict mode, Vue 3 Composition API
+- Tailwind CSS 4 utilities in markup
+- `VCard`, `VButton`, `VIcon`, `VDialog`, `VTextField` from `vuesp-components`
+- Types: interfaces `I*`, type aliases `T*`
+- Prettier + ESLint
 
 **Backend**:
 - Use `strncpy()` instead of `strcpy()`
-- Validate all inputs
-- Use error codes in return values
+- Validate inputs; use `TConfigStatus`/error codes
 - Avoid blocking I/O in main loop
+- Use `VUESP_LOG` helpers from `src/utils/log.h`
 
 ### Before Submitting PR
 
-1. Run `npm run check` in frontend
-2. Verify TypeScript types: `npm run typecheck`
-3. Test on actual device
-4. Update documentation if needed
+1. Run `npm run check` in `vue/`
+2. Run `npm run bytecode:check`, `npm run test:script`, `npm run tests`
+3. Run `npm run build-web`
+4. Build both PlatformIO envs (`esp32`, `esp32-st7789`) and `buildfs`
+5. Test on actual device if hardware changed
+6. Update documentation if needed
 
 ### Commit Message Convention
 
@@ -253,105 +330,60 @@ type(scope): description
 
 Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
 
-Example:
-```
-feat(webserver): add authentication to update endpoint
-
-- Implement isAuthenticated() helper
-- Apply to /update, /fs, /recovery endpoints
-- Respect settings.authMode flag
-```
-
-## Testing
-
-### Frontend
-
-```bash
-# TypeScript check (no build)
-npm run typecheck
-
-# Build test
-npm run build-web
-```
-
-### Backend
-
-```bash
-# Compile for all platforms
-for platform in esp32 esp32-c3-devkitm-1 esp8266 pico32; do
-  pio run -e $platform -t build
-done
-```
-
 ## CI/CD Pipeline
 
-GitHub Actions automatically:
-- Type checks and lints frontend on every push
-- Builds firmware for all platforms
-- Validates documentation files
+GitHub Actions (`.github/workflows/ci.yml`) on push/PR/tags/workflow_dispatch:
 
-See `.github/workflows/ci.yml` for configuration.
+- **frontend**: Node 24, `npm ci`, checks (`config:check`, `manifest:check`, `default-scripts:check`, `data-schema:check`, `protocol:check`, `bytecode:check`, `typecheck`, `lint`, `test:script`), `build-web`, uploads web artifact.
+- **backend**: matrix `esp32` and `esp32-st7789`, `pio run` + `buildfs`, uploads firmware/littlefs artifacts for both envs.
+- **bytecode**: `make -C src/tests CXX=g++/clang++ all` and `run`.
+- **script-compiler**: `test:script`, `default-scripts:check`, `bytecode-vectors --check`.
+- **release**: downloads both env artifacts (`firmware-esp32`, `firmware-esp32-st7789`), builds `release.json` and publishes the release.
+- **docs**: checks README, package.json JSON and platformio.ini presence.
 
 ## Performance Tips
 
 **Frontend**:
 - Use computed properties instead of watchers when possible
-- Lazy load pages with Vue Router
 - Minimize WebSocket message frequency
-- Use `@vueuse/core` composables for common patterns
+- Use `@vueuse/core` composables where appropriate
 
 **Backend**:
-- Batch EEPROM commits to reduce writes
-- Use async HTTP server for non-blocking I/O
+- ConfigStore batches writes and flushes at most once per second
+- Async HTTP server, bounded static buffers for JSON/bytecode APIs
 - Limit WebSocket message sizes
-- Implement proper task scheduling
+- Keep script VM budgets (`instrPerTick`, `usPerTick`, `updateBudgetUs`) in config
 
 ## Troubleshooting
 
 ### WebSocket Won't Connect
 
-1. Check `VITE_IP` is set to correct device IP
+1. Check `VITE_IP` in `.env` for dev server
 2. Verify device is on network: `ping 192.168.1.100`
-3. Check browser console for specific error
-4. Ensure device firmware is running and WiFi enabled
+3. Check browser console for errors
+4. Ensure device firmware is running and Wi-Fi configured
 
 ### Build Failures
 
 ```bash
-# Clear build artifacts
 rm -rf build data/www
-
-# Reinstall dependencies
-cd vue && rm -rf node_modules && npm install
-
-# Verify PlatformIO
+cd vue && rm -rf node_modules && npm ci
 pio --version
-pio system info
 ```
 
 ### TypeScript Errors
 
 ```bash
+cd vue
 npm run typecheck
 ```
 
-Check `tsconfig.app.json` for compiler options.
+Check `vue/tsconfig.app.json` (`strict`, `strictTemplates`).
 
 ## Resources
 
 - [Vue 3 Documentation](https://vuejs.org/)
 - [PlatformIO Docs](https://docs.platformio.org/)
-- [ESPAsyncWebServer](https://github.com/me-no-dev/ESPAsyncWebServer)
+- [ESPAsyncWebServer](https://github.com/ESP32Async/ESPAsyncWebServer)
 - [Arduino ESP32](https://docs.espressif.com/projects/arduino-esp32/en/latest/)
 - [Vite Documentation](https://vitejs.dev/)
-
-## Getting Help
-
-- Check existing GitHub issues
-- Review code comments and documentation
-- Check device serial output for firmware errors
-- Run TypeScript checker for frontend issues
-
-## Backlog
-
-- [ ] Dashboard cards: support an object payload in `setState` (for example `{ r, g, b }`) in addition to scalar values. Requires a contract change in `vuesp-components` and `setStateItem`; discuss separately.

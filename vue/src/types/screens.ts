@@ -14,6 +14,7 @@ export interface IScreenLabelConfig {
   color: string;
   align: TScreenAlign;
   text: string;
+  value?: string;
 }
 
 export interface IScreenConfig {
@@ -27,7 +28,12 @@ export interface IScreenConfig {
 
 export interface IScreensResponse {
   active: number;
-  swipe: number;
+  count: number;
+  width: number;
+  height: number;
+  brightness: number;
+  rotation: number;
+  swipe?: number;
   fsFree: number;
   sdFree: number;
   screens: IScreenConfig[];

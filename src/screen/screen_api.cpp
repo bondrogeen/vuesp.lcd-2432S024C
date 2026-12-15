@@ -1,12 +1,11 @@
 #include "./screen.h"
 
 #include <LittleFS.h>
-#include <SD.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../sd/sd.h"
+#include "../storage/sd_manager.h"
 #include "../display/display.h"
 #include "../webserver/webserver.h"
 
@@ -43,7 +42,7 @@ static String jsonEscape(const char* value) {
 }
 
 static fs::FS* volumeFor(uint8_t location) {
-  if (location == SCREEN_LOCATION_SD) return sdReady ? &SD : nullptr;
+  if (location == SCREEN_LOCATION_SD) return sdReady() ? &sdFs() : nullptr;
   return &LittleFS;
 }
 
@@ -81,12 +80,25 @@ static void onScreensGet(AsyncWebServerRequest* request) {
   AsyncResponseStream* response = request->beginResponseStream(RES_TYPE_JSON);
   response->print("{\"active\":");
   response->print(screenActive);
+  response->print(",\"count\":");
+  response->print(screenCount);
+  response->print(",\"width\":");
+  response->print(tft.width());
+  response->print(",\"height\":");
+  response->print(tft.height());
+  response->print(",\"brightness\":");
+  response->print(displayBrightness());
+  response->print(",\"rotation\":");
+  response->print(displayRotation());
   response->print(",\"swipe\":");
   response->print(screenSwipeEnabled ? 1 : 0);
   response->print(",\"fsFree\":");
   response->print((unsigned long)(LittleFS.totalBytes() - LittleFS.usedBytes()));
+  uint64_t sdTotal = 0;
+  uint64_t sdUsed = 0;
+  const bool sdAvailable = sdInfo(sdTotal, sdUsed);
   response->print(",\"sdFree\":");
-  response->print(sdReady ? (unsigned long)(SD.totalBytes() - SD.usedBytes()) : 0);
+  response->print(sdAvailable ? (unsigned long)(sdTotal - sdUsed) : 0);
   response->print(",\"screens\":[");
 
   for (uint8_t i = 0; i < screenCount; i++) {
@@ -298,13 +310,56 @@ static void onScreenActivate(AsyncWebServerRequest* request) {
   request->send(200, RES_TYPE_JSON, status(1));
 }
 
-static void onScreenState(AsyncWebServerRequest* request) {
-  if (!request->hasParam("swipe")) {
-    request->send(400, RES_TYPE_JSON, status(0));
-    return;
+static void onScreenStateGet(AsyncWebServerRequest* request) {
+  const unsigned long fsFree =
+      (unsigned long)(LittleFS.totalBytes() - LittleFS.usedBytes());
+  uint64_t sdTotal = 0;
+  uint64_t sdUsed = 0;
+  const bool sdAvailable = sdInfo(sdTotal, sdUsed);
+  const unsigned long sdFree =
+      sdAvailable ? (unsigned long)(sdTotal - sdUsed) : 0;
+  char result[320];
+  snprintf(result, sizeof(result),
+           "{\"state\":true,\"active\":%u,\"count\":%u,\"width\":%d,\"height\":%d,"
+           "\"brightness\":%u,\"rotation\":%u,\"swipe\":%u,\"heap\":%lu,\"free\":%lu,"
+           "\"fsFree\":%lu,\"sdFree\":%lu}",
+           (unsigned)screenActive, (unsigned)screenCount, tft.width(), tft.height(),
+           (unsigned)displayBrightness(), (unsigned)displayRotation(),
+           screenSwipeEnabled ? 1u : 0u, (unsigned long)ESP.getFreeHeap(), fsFree,
+           fsFree, sdFree);
+  request->send(200, RES_TYPE_JSON, result);
+}
+
+static void onScreenStatePost(AsyncWebServerRequest* request) {
+  bool changed = false;
+  bool displayChanged = false;
+
+  if (request->hasParam("swipe")) {
+    screenRequestSwipe(request->getParam("swipe")->value() == "1");
+    changed = true;
   }
-  screenRequestSwipe(request->getParam("swipe")->value() == "1");
-  request->send(200, RES_TYPE_JSON, status(1));
+
+  if (request->hasParam("brightness")) {
+    const int value = atoi(request->getParam("brightness")->value().c_str());
+    const uint8_t brightness = (uint8_t)(value < 0 ? 0 : (value > 255 ? 255 : value));
+    displaySetBrightness(brightness);
+    changed = true;
+    displayChanged = true;
+  }
+
+  if (request->hasParam("rotation")) {
+    const int value = atoi(request->getParam("rotation")->value().c_str());
+    displaySetRotation(value == 3 ? 3 : 1);
+    changed = true;
+    displayChanged = true;
+  }
+
+  if (displayChanged) {
+    displaySaveConfig();
+    screenInvalidate();
+  }
+
+  request->send(200, RES_TYPE_JSON, status(changed ? 1 : 0));
 }
 
 static void onScreenReset(AsyncWebServerRequest* request) {
@@ -345,13 +400,14 @@ static void onScreenProbe(AsyncWebServerRequest* request) {
 }
 
 void setupScreenApi(AsyncWebServer& server) {
-  server.on(AsyncURIMatcher::exact("/screens"), HTTP_GET, onScreensGet);
-  server.on(AsyncURIMatcher::exact("/screens"), HTTP_POST, onScreensPost, onScreensUpload);
-  server.on(AsyncURIMatcher::exact("/screens/image"), HTTP_GET, onScreenImageGet);
-  server.on(AsyncURIMatcher::exact("/screens/image"), HTTP_DELETE, onScreenImageDelete);
-  server.on(AsyncURIMatcher::exact("/screens/image"), HTTP_POST, onScreenUploadRequest, onScreenUpload);
-  server.on(AsyncURIMatcher::exact("/screens/activate"), HTTP_POST, onScreenActivate);
-  server.on(AsyncURIMatcher::exact("/screens/state"), HTTP_POST, onScreenState);
-  server.on(AsyncURIMatcher::exact("/screens/reset"), HTTP_POST, onScreenReset);
-  server.on(AsyncURIMatcher::exact("/screens/probe"), HTTP_GET, onScreenProbe);
+  server.on(AsyncURIMatcher::exact("/api/screens"), HTTP_GET, onScreensGet);
+  server.on(AsyncURIMatcher::exact("/api/screens"), HTTP_POST, onScreensPost, onScreensUpload);
+  server.on(AsyncURIMatcher::exact("/api/screens/image"), HTTP_GET, onScreenImageGet);
+  server.on(AsyncURIMatcher::exact("/api/screens/image"), HTTP_DELETE, onScreenImageDelete);
+  server.on(AsyncURIMatcher::exact("/api/screens/image"), HTTP_POST, onScreenUploadRequest, onScreenUpload);
+  server.on(AsyncURIMatcher::exact("/api/screens/activate"), HTTP_POST, onScreenActivate);
+  server.on(AsyncURIMatcher::exact("/api/screens/state"), HTTP_GET, onScreenStateGet);
+  server.on(AsyncURIMatcher::exact("/api/screens/state"), HTTP_POST, onScreenStatePost);
+  server.on(AsyncURIMatcher::exact("/api/screens/reset"), HTTP_POST, onScreenReset);
+  server.on(AsyncURIMatcher::exact("/api/screens/probe"), HTTP_GET, onScreenProbe);
 }

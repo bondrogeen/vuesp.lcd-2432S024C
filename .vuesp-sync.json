@@ -1,0 +1,28 @@
+{
+  "upstream": "github:bondrogeen/vuesp",
+  "paths": [
+    "vue/src",
+    "vue/scripts",
+    "vue/package.json",
+    "vue/vite.config.ts"
+  ],
+  "exclude": [
+    "vue/package.json",
+    "vue/src/generated",
+    "vue/src/components/service/ServiceScreens.vue",
+    "vue/src/components/screen",
+    "vue/src/composables/useScreens.ts",
+    "vue/src/utils/screens.test.ts",
+    "vue/src/types/screens.ts",
+    "vue/src/pages/index.vue",
+    "vue/src/pages/device/[page].vue",
+    "vue/src/demo/runtime.ts",
+    "vue/index.html",
+    "vue/src/stores/WebSocketStore.ts",
+    "vue/src/types/types.ts",
+    "vue/src/types/index.ts",
+    "vue/src/pages/dashboard/index.vue"
+  ],
+  "ref": "master",
+  "commit": "3ff77dd4bc3b1c3d0953b6a6b7ec1ea5fda76800"
+}

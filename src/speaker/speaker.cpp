@@ -2,7 +2,8 @@
 
 #include "../config/ConfigStore.h"
 #include "../tasks/tasks.h"
-#include "../webserver/webserver.h"
+#include "../utils/log.h"
+#include "../webserver/ws.h"
 
 #define SPEAKER_PIN 26
 
@@ -21,7 +22,7 @@ static void saveConfig() {
       configStore.write("speaker", &speaker, sizeof(speaker), CONFIG_SPEAKER_VERSION);
 #if VUESP_LOG_LEVEL >= 1
   if (status != TConfigStatus::Ok) {
-    Serial.printf("[config] speaker write: %d\n", (int)status);
+    VUESP_LOG(1, "[config] speaker write: %d\n", (int)status);
   }
 #endif
 }
@@ -32,6 +33,7 @@ static void sendSpeaker() {
 }
 
 void onWsEventSpeaker(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
+  (void)clientId;
   if (!arg || !data || task != KEY_SPEAKER) return;
   AwsFrameInfo* info = (AwsFrameInfo*)arg;
   if (info->len != sizeof(speaker) || len < sizeof(speaker)) return;

@@ -5,7 +5,7 @@
 #include <TJpg_Decoder.h>
 
 #include "../display/display.h"
-#include "../sd/sd.h"
+#include "../storage/sd_manager.h"
 
 static bool jpegOutput(int16_t x, int16_t y, uint16_t w, uint16_t h, uint16_t* bitmap) {
   if (y >= tft.height()) return false;
@@ -30,11 +30,11 @@ static void drawMessage(const ScreenEntry& entry, const char* text) {
 bool imageScreenDraw(const ScreenEntry& entry) {
   fs::FS* volume = &LittleFS;
   if (entry.location == SCREEN_LOCATION_SD) {
-    if (!sdReady) {
+    if (!sdReady()) {
       drawMessage(entry, "SD missing");
       return false;
     }
-    volume = &SD;
+    volume = &sdFs();
   }
 
   if (!entry.image[0] || !volume->exists(entry.image)) {

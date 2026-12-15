@@ -29,18 +29,39 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: 24
           cache: "npm"
           cache-dependency-path: "./vue/package-lock.json"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Config check
+        run: npm run config:check
+
+      - name: Script manifest check
+        run: npm run manifest:check
+
+      - name: Default scripts check
+        run: npm run default-scripts:check
+
+      - name: Data schema check
+        run: npm run data-schema:check
+
+      - name: Protocol check
+        run: npm run protocol:check
+
+      - name: Bytecode fixtures check
+        run: npm run bytecode:check
 
       - name: Type check
         run: npm run typecheck
 
       - name: Lint
         run: npm run lint
+
+      - name: Script compiler tests
+        run: npm run test:script
 
       - name: Build web
         run: npm run build-web
@@ -64,9 +85,7 @@ jobs:
       matrix:
         platform:
           - esp32
-          - esp32-c3-devkitm-1
-          - esp8266
-          - pico32
+          - esp32-st7789
 
     steps:
       - name: Checkout code
@@ -107,7 +126,7 @@ jobs:
           path: data/www
 
       - name: List data folder
-        run: ls -la data/www/ && ls -la data/www/assets/ || true
+        run: ls -la data/www/
 
       - name: Build firmware for ${{ matrix.platform }}
         run: pio run -e ${{ matrix.platform }}
@@ -132,8 +151,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  scriptrunner:
-    name: ScriptRunner - Unit Tests
+  bytecode:
+    name: Bytecode ScriptRunner - Unit Tests
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -147,17 +166,44 @@ jobs:
         run: sudo apt-get install -y g++ clang
 
       - name: Build tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -o test_runner test_runner.cpp arduino_stub.cpp ../runner/ScriptRunner.cpp
+        run: make -C src/tests CXX=${{ matrix.compiler }} all
 
       - name: Run tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_runner
+        run: make -C src/tests CXX=${{ matrix.compiler }} run
+
+  script-compiler:
+    name: Script Compiler - TS Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vue/package-lock.json
+
+      - name: Install dependencies
+        working-directory: vue
+        run: npm ci --no-audit --no-fund
+
+      - name: Run compiler tests
+        working-directory: vue
+        run: npm run test:script
+
+      - name: Check default scripts
+        run: npm --prefix vue run default-scripts:check
+
+      - name: Check bytecode fixtures are up to date
+        run: node scripts/generators/bytecode-vectors.mjs --check
 
   release:
     name: Release firmware
     runs-on: ubuntu-latest
-    needs: [backend, scriptrunner]
+    needs: [backend, bytecode, script-compiler]
     permissions:
       contents: write
     if: |
@@ -182,22 +228,10 @@ jobs:
           name: firmware-esp32
           path: release
 
-      - name: Download esp32-c3 firmware
+      - name: Download esp32-st7789 firmware
         uses: actions/download-artifact@v4
         with:
-          name: firmware-esp32-c3-devkitm-1
-          path: release
-
-      - name: Download esp8266 firmware
-        uses: actions/download-artifact@v4
-        with:
-          name: firmware-esp8266
-          path: release
-
-      - name: Download pico32 firmware
-        uses: actions/download-artifact@v4
-        with:
-          name: firmware-pico32
+          name: firmware-esp32-st7789
           path: release
 
       - name: Create firmware.json

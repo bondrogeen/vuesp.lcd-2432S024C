@@ -4,7 +4,7 @@
 
 #include "../display/display.h"
 #include "../init/init.h"
-#include "../sd/sd.h"
+#include "../storage/sd_manager.h"
 #include "../touch/touch.h"
 
 static uint32_t lastStatus = 0;
@@ -107,10 +107,10 @@ static void drawValues() {
   value(232, 92, driverName());
   value(232, 108, String(tft.width()) + "x" + String(tft.height()));
   value(232, 124,
-        sdReady ? String((unsigned long)display.sdUsedMb) + "/" +
+        sdReady() ? String((unsigned long)display.sdUsedMb) + "/" +
                       String((unsigned long)display.sdTotalMb) + " MB"
                 : String("no card"),
-        sdReady ? TFT_WHITE : TFT_ORANGE, 80);
+        sdReady() ? TFT_WHITE : TFT_ORANGE, 80);
 }
 
 void statusScreenEnter() {

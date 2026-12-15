@@ -4,12 +4,12 @@
 
 #include "../config/ConfigStore.h"
 #include "../const/index.h"
-#include "../init/init.h"
 #include "../screen/screen.h"
-#include "../sd/sd.h"
+#include "../storage/sd_manager.h"
 #include "../tasks/tasks.h"
 #include "../touch/touch.h"
-#include "../webserver/webserver.h"
+#include "../utils/log.h"
+#include "../webserver/ws.h"
 
 TFT_eSPI tft;
 Display display = {KEY_DISPLAY};
@@ -26,12 +26,12 @@ static const char* driverName() {
 #endif
 }
 
-static void saveConfig() {
+void displaySaveConfig() {
   const TConfigStatus status =
       configStore.write("display", &display, sizeof(display), CONFIG_DISPLAY_VERSION);
 #if VUESP_LOG_LEVEL >= 1
   if (status != TConfigStatus::Ok) {
-    Serial.printf("[config] display write: %d\n", (int)status);
+    VUESP_LOG(1, "[config] display write: %d\n", (int)status);
   }
 #endif
 }
@@ -46,9 +46,16 @@ static void updateStatus() {
   display.touchRawX = touchRawX;
   display.touchRawY = touchRawY;
   display.touchCount = touchCount;
-  display.sdReady = sdReady ? 1 : 0;
-  display.sdTotalMb = (uint32_t)(sdTotal / (1024ULL * 1024ULL));
-  display.sdUsedMb = (uint32_t)(sdUsed / (1024ULL * 1024ULL));
+  display.sdReady = sdReady() ? 1 : 0;
+  uint64_t sdTotal = 0;
+  uint64_t sdUsed = 0;
+  if (display.sdReady && sdInfo(sdTotal, sdUsed)) {
+    display.sdTotalMb = (uint32_t)(sdTotal / (1024ULL * 1024ULL));
+    display.sdUsedMb = (uint32_t)(sdUsed / (1024ULL * 1024ULL));
+  } else {
+    display.sdTotalMb = 0;
+    display.sdUsedMb = 0;
+  }
   display.driver = driverName()[0] == 'S' ? 2 : 1;
   strncpy(display.driverName, driverName(), sizeof(display.driverName) - 1);
   display.driverName[sizeof(display.driverName) - 1] = '\0';
@@ -67,10 +74,22 @@ static void applyConfig() {
   screenInvalidate();
 }
 
+uint8_t displayBrightness() { return display.brightness; }
+
+uint8_t displayRotation() { return display.rotation; }
+
 void displaySetBrightness(uint8_t value) {
   display.brightness = value;
   display.status = value ? 1 : 0;
   analogWrite(TFT_BL, value);
+}
+
+void displaySetRotation(uint8_t value) {
+  if (value != 1 && value != 3) value = 1;
+  display.rotation = value;
+  tft.setRotation(display.rotation);
+  updateStatus();
+  screenInvalidate();
 }
 
 void onWsEventDisplay(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
@@ -126,7 +145,7 @@ void loopDisplay(uint32_t now) {
     const uint8_t command = display.command;
     if (command == CMD_SET) {
       applyConfig();
-      saveConfig();
+      displaySaveConfig();
     } else {
       updateStatus();
     }

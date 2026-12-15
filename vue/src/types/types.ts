@@ -1,15 +1,22 @@
 import type { IDashboardItem, IDialog, IMenuItem, INotification, IPackage, ISuggestion } from 'vuesp-components/types';
-import type { IDallas, IDevice, IDiscovery, IDisplay, IEvent, IInfo, IBuffer, IMessage, IPort, IProgress, IScreen, ISettings, ISpeaker, TKey } from '@/generated/protocol';
+import type { IDallas, IDevice, IDiscovery, IDisplay, IEvent, IInfo, IBuffer, IMessage, IModbus, IModbusProfile, IModbusRaw, IPort, IProgress, IScreen, ISerialPort, ISettings, ISpeaker, TKey } from '@/generated/protocol';
+import type { IScriptConstants } from 'vuesp-components/script/core';
 
 export type { TMessage } from '@/generated/protocol';
 
 export type TSend = (key: TKey | number, object?: object) => void;
 
 
+import type { IModbusMap } from 'vuesp-components/device';
+
 export interface IAppStore {
+  modbusMap: IModbusMap | null;
   menu: IMenuItem[];
   dashboard: IDashboardItem[];
   suggestions: ISuggestion[];
+  /** Module mask reported by the device in default.json. */
+  modules: string[];
+  constants: IScriptConstants;
   theme: string;
   dialog: IDialog;
   dialogInfo: boolean;
@@ -34,16 +41,34 @@ export interface IWebSocketStore {
   message: IMessage;
 }
 
+export interface IModbusVarView {
+  id: string;
+  name: string;
+  type: number;
+  unit: string;
+  decimals: number;
+  value: number;
+  text: string;
+  quality: number;
+  updated: number;
+}
+
 export interface IStateMain {
   dallas: Record<string, IDallas>;
   discovery: Record<string, IDiscovery>;
   info: IInfo;
   ports: Record<string, IPort>;
   device: IDevice;
-  buffer: IBuffer;
-  event: IEvent;
+  serialport: ISerialPort;
   display: IDisplay;
   speaker: ISpeaker;
   screen: IScreen;
+  buffer: IBuffer;
+  event: IEvent;
+  modbus: IModbus;
+  modbusProfile: IModbusProfile;
+  modbusRaw: IModbusRaw;
+  vars: Record<string, IModbusVarView>;
+  bank: Record<number, number>;
   slots: Record<number, IMessage>;
 }

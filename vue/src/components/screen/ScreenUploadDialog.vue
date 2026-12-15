@@ -5,12 +5,15 @@ import { useLocale } from '@/composables/useLocale';
 import type { IScreenUploadResult, TScreenLocation } from '@/types';
 import type { IScreenUploadDialogEmits, IScreenUploadDialogProps } from './types';
 
-import { VButton, VDialog, VIcon, VTextField } from 'vuesp-components/components';
+import { VAlert, VButton, VColorInput, VDialog, VFile, VSlider, VTextField, VIcon } from 'vuesp-components/components';
 
-const { sdAvailable, defaultName = 'screen-1' } = defineProps<IScreenUploadDialogProps>();
+import { useScreens } from '@/composables/useScreens';
+
+const { sdAvailable, width = 320, height = 240, defaultName = 'screen-1' } = defineProps<IScreenUploadDialogProps>();
 const emit = defineEmits<IScreenUploadDialogEmits>();
 
 const { $t } = useLocale();
+const { uploadImage } = useScreens();
 
 const canvas = useTemplateRef('canvas');
 const image = shallowRef<HTMLImageElement | null>(null);
@@ -53,23 +56,30 @@ watch([scalePct, offsetX, offsetY, rotation, background], draw);
 
 onMounted(draw);
 
+watch(
+  () => sdAvailable,
+  (available) => {
+    if (!available) location.value = 'lfs';
+  },
+);
+
 const fit = (mode: 'contain' | 'cover') => {
   if (!image.value) return;
-  const swap = rotation.value % 180 !== 0;
-  const width = swap ? image.value.naturalHeight : image.value.naturalWidth;
-  const height = swap ? image.value.naturalWidth : image.value.naturalHeight;
-  if (!width || !height) return;
 
-  const contain = Math.min(320 / width, 240 / height);
-  const cover = Math.max(320 / width, 240 / height);
+  const swap = rotation.value % 180 !== 0;
+  const sourceWidth = swap ? image.value.naturalHeight : image.value.naturalWidth;
+  const sourceHeight = swap ? image.value.naturalWidth : image.value.naturalHeight;
+  if (!sourceWidth || !sourceHeight) return;
+
+  const contain = Math.min(width / sourceWidth, height / sourceHeight);
+  const cover = Math.max(width / sourceWidth, height / sourceHeight);
   scalePct.value = Math.round((mode === 'cover' ? cover : contain) * 100);
   offsetX.value = 0;
   offsetY.value = 0;
 };
 
-const onFile = (event: Event) => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+const onFile = (files: FileList) => {
+  const file = files?.[0];
   if (!file) return;
 
   error.value = '';
@@ -102,7 +112,7 @@ const onPointerMove = (event: PointerEvent) => {
   const element = canvas.value;
   if (!element || !drag) return;
   const rect = element.getBoundingClientRect();
-  const ratio = rect.width ? 320 / rect.width : 1;
+  const ratio = rect.width ? width / rect.width : 1;
   offsetX.value = drag.offsetX + (event.clientX - drag.x) * ratio;
   offsetY.value = drag.offsetY + (event.clientY - drag.y) * ratio;
 };
@@ -153,21 +163,14 @@ const upload = async () => {
     if (!blob) throw new Error('blob');
 
     const base = fileBase();
-    const body = new FormData();
-    body.append('file', blob, `${base}.jpg`);
-
-    const response = await fetch(
-      `/screens/image?name=${encodeURIComponent(base)}&location=${location.value}`,
-      { method: 'POST', body },
-    );
-    const data = (await response.json()) as IScreenUploadResult;
-    if (!response.ok || !data.state) throw new Error('upload');
+    const data = await uploadImage(blob, base, location.value);
 
     emit('saved', {
       ...data,
+      location: data.location ?? location.value,
       name: name.value.trim() || base,
       bg: background.value,
-    });
+    } satisfies IScreenUploadResult);
   } catch (cause) {
     console.warn(cause);
     error.value = $t('screens.uploadError');
@@ -184,8 +187,8 @@ const upload = async () => {
         <div class="relative overflow-hidden rounded-lg border border-gray-light-10 bg-black dark:border-gray-dark-30">
           <canvas
             ref="canvas"
-            width="320"
-            height="240"
+            :width="width"
+            :height="height"
             class="block w-full cursor-move touch-none"
             @pointerdown="onPointerDown"
             @pointermove="onPointerMove"
@@ -199,23 +202,20 @@ const upload = async () => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <label class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-gray-light-10 p-2 dark:border-gray-dark-30" :title="$t('screens.chooseFile')" :aria-label="$t('screens.chooseFile')">
-            <VIcon name="upload" :size="18" />
-            <input type="file" accept="image/*" class="hidden" @change="onFile" />
-          </label>
+          <VFile accept="image/*" @change="onFile">
+            <VButton class="pointer-events-none" size="sm" variant="outline" color="gray" :title="$t('screens.chooseFile')" :aria-label="$t('screens.chooseFile')">
+              <VIcon name="upload" :size="18" />
+              <span class="ml-1">{{ $t('screens.chooseFile') }}</span>
+            </VButton>
+          </VFile>
+
           <VButton size="sm" variant="outline" color="gray" :disabled="!hasImage" @click="fit('contain')">{{ $t('screens.fit') }}</VButton>
           <VButton size="sm" variant="outline" color="gray" :disabled="!hasImage" @click="fit('cover')">{{ $t('screens.cover') }}</VButton>
           <VButton size="sm" variant="outline" color="gray" :disabled="!hasImage" @click="rotate">{{ $t('screens.rotate') }}</VButton>
           <VButton size="sm" variant="ghost" color="gray" :disabled="!hasImage" @click="resetView">{{ $t('screens.resetView') }}</VButton>
         </div>
 
-        <div>
-          <div class="flex items-center justify-between text-xs text-gray-dark-25 dark:text-gray-light-10">
-            <span>{{ $t('screens.zoom') }}</span>
-            <span class="font-mono">{{ scalePct }}%</span>
-          </div>
-          <input v-model.number="scalePct" type="range" min="10" max="400" class="mt-1 w-full accent-cyan-500" :disabled="!hasImage" />
-        </div>
+        <VSlider v-model="scalePct" :min="10" :max="400" :label="$t('screens.zoom')" :disabled="!hasImage" show-value />
 
         <p class="text-xs text-gray-dark-25 dark:text-gray-light-10">{{ $t('screens.uploadHint') }}</p>
       </div>
@@ -231,13 +231,10 @@ const upload = async () => {
           </div>
         </div>
 
-        <div>
-          <div class="text-xs text-gray-dark-25 dark:text-gray-light-10">{{ $t('screens.background') }}</div>
-          <input v-model="background" type="color" class="mt-1 h-9 w-full cursor-pointer rounded-md border border-gray-light-10 bg-transparent p-1 dark:border-gray-dark-30" />
-        </div>
+        <VColorInput v-model="background" :label="$t('screens.background')" show-hex />
 
         <div class="mt-auto flex flex-col gap-2">
-          <p v-if="error" class="text-xs text-red-500">{{ error }}</p>
+          <VAlert v-if="error" variant="error" :title="error" />
           <VButton color="blue" block :title="$t('screens.upload')" :aria-label="$t('screens.upload')" :loading="busy" :disabled="!hasImage" @click="upload">
             <VIcon name="upload" :size="18" />
           </VButton>

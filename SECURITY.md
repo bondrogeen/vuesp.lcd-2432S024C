@@ -17,8 +17,8 @@ Include:
 ### 1. Enable Authentication
 
 In your device settings, enable HTTP Basic Authentication:
-- Prevents unauthorized access to `/update` and `/fs` endpoints
-- Protects against remote firmware modification
+- Prevents unauthorized access to `/api/*` and `/recovery` endpoints: `/api/fs`, `/api/sd/*`, `/api/copy`, `/api/update`, `/api/vm/*`, `/api/screens*`
+- Protects against remote firmware modification via `/api/update`
 - Required for production deployments
 
 ### 2. Use HTTPS in Production
@@ -38,7 +38,7 @@ If deploying publicly:
 
 - Place device on separate VLAN if possible
 - Use firewall rules to limit access
-- Only expose required ports (WebSocket on 80/443)
+- Only expose required ports (HTTP/WebSocket on 80/443)
 
 ### 5. Regular Updates
 
@@ -51,14 +51,14 @@ If deploying publicly:
 ### Current Implementation
 
 **Authentication**:
-- Optional HTTP Basic Auth for `/update`, `/fs`, `/recovery`
+- Optional HTTP Basic Auth for `/api/*` (`/api/fs`, `/api/sd/*`, `/api/copy`, `/api/update`, `/api/vm/*`, `/api/screens*`) and `/recovery`
 - Controlled by `settings.authMode` parameter
-- Credentials stored in EEPROM
+- Credentials and settings are stored in `ConfigStore` (`ConfigFormat`, `/tmp/config.bin` in LittleFS, CRC-32 protected)
 
 **WebSocket**:
-- Binary protocol with struct validation
-- No plaintext command transmission
-- Ping/pong heartbeat for connection health
+- Binary protocol on `/esp`
+- Message length, task and frame bounds checks
+- Application-level `Ping` heartbeat for connection health
 
 ### Known Limitations
 
@@ -101,11 +101,11 @@ If deploying publicly:
 
 - ✅ HTTP Basic Auth (optional)
 - ✅ Binary WebSocket protocol
-- ⚠️ Buffer overflow protection (strncpy instead of strcpy)
+- ⚠️ Bounds checks on WebSocket messages, uploads and ConfigStore (partial; manual review required)
 - ❌ TLS/SSL support
 - ❌ Message authentication/signing
 - ❌ Rate limiting
-- ⚠️ Path traversal prevention (partial)
+- ⚠️ Path traversal prevention (partial; screen image paths are checked, other file APIs rely on storage normalization)
 
 ## For Developers
 
@@ -142,17 +142,18 @@ If deploying publicly:
 ### Testing Security
 
 Before submitting changes:
-
-1. **Type safety**: `npm run typecheck`
-2. **Code quality**: `npm run lint`
-3. **Buffer bounds**: Manual code review
-4. **Input validation**: Test with malformed data
-5. **Device testing**: Test on actual hardware
+1. **Config, protocol and manifest checks**: `cd vue && npm ci && npm run check`
+2. **Bytecode fixtures**: `cd vue && npm run bytecode:check`
+3. **Script compiler tests**: `cd vue && npm run test:script`
+4. **Host C++ tests**: `cd vue && npm run tests`
+5. **Frontend build**: `cd vue && npm run build-web`
+6. **Firmware and filesystem builds**: `pio run -e esp32`, `pio run -e esp32-st7789`, `pio run -e <env> -t buildfs`
+7. **Device testing**: Test on actual hardware (ESP32-2432S024C, ILI9341 or ST7789)
 
 ## Compliance
 
 This project aims to be:
-- ✅ Free of buffer overflows (strncpy usage)
+- ⚠️ Free of buffer overflows where bounds checks are implemented (manual review required)
 - ⚠️ Minimal CWE vulnerabilities
 - ❌ OWASP Top 10 compliant (in progress)
 

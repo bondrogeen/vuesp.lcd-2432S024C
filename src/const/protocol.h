@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#define SERIAL_BUFFER 128
+
 enum key : uint8_t {
   KEY_INIT = 0,
   KEY_SETTINGS = 1,
@@ -19,9 +21,16 @@ enum key : uint8_t {
   KEY_BUFFER = 12,
   KEY_DEVICE = 13,
   KEY_DISCOVERY = 14,
-  KEY_DISPLAY = 15,
-  KEY_SPEAKER = 16,
-  KEY_SCREEN = 17,
+  KEY_MODBUS = 15,
+  KEY_MODBUSPROFILE = 16,
+  KEY_MODBUSRAW = 17,
+  KEY_SCRIPTCMD = 18,
+  KEY_SCRIPTSTATUS = 19,
+  KEY_SERIALPORT = 20,
+  KEY_MODBUSBANK = 21,
+  KEY_DISPLAY = 22,
+  KEY_SPEAKER = 23,
+  KEY_SCREEN = 24,
   KEY_END
 };
 
@@ -38,6 +47,39 @@ enum cmd : uint8_t {
   CMD_END
 };
 
+enum scriptAct : uint8_t {
+  SCRIPTACT_STATUS = 0,
+  SCRIPTACT_RUN = 1,
+  SCRIPTACT_STOP = 2,
+  SCRIPTACT_STOP_ALL = 3,
+  SCRIPTACT_REMOVE = 4,
+  SCRIPTACT_SAVE = 5,
+  SCRIPTACT_END
+};
+
+enum scriptRes : uint8_t {
+  SCRIPTRES_OK = 0,
+  SCRIPTRES_NOT_FOUND = 1,
+  SCRIPTRES_INVALID = 2,
+  SCRIPTRES_BUSY = 3,
+  SCRIPTRES_IO = 4,
+  SCRIPTRES_CRC = 5,
+  SCRIPTRES_VERIFY = 6,
+  SCRIPTRES_NO_SPACE = 7,
+  SCRIPTRES_NO_CACHE = 8,
+  SCRIPTRES_END
+};
+
+enum scriptState : uint8_t {
+  SCRIPT_STATE_ACTIVE = 0x01,
+  SCRIPT_STATE_LOADED = 0x02,
+  SCRIPT_STATE_ERROR = 0x04,
+  SCRIPT_STATE_BOOT = 0x08
+};
+
+// Firmware-only flag: the web triggers a run with the HTTP query run=1.
+#define SCRIPT_FLAG_RUN 0x01
+
 enum portMode : uint16_t {
   PORT_NONE = 0,
   PORT_INPUT = 1 << 0,
@@ -48,6 +90,11 @@ enum portMode : uint16_t {
   PORT_ONEWIRE = 1 << 5,
   PORT_ADC = 1 << 6,
   PORT_DAC = 1 << 7
+};
+
+enum modbusLimits : uint16_t {
+  MODBUS_DEVICES_MAX = 8,
+  MODBUS_POINTS_MAX = 64
 };
 
 #pragma pack(push, 1)
@@ -76,6 +123,15 @@ struct Settings {
   char wifiPass[32];
   char authLogin[12];
   char authPass[12];
+
+  // Ethernet settings stay in the struct even when features.ethernet is off:
+  // the binary layout must match between firmware and web builds.
+  uint8_t ethEnabled;
+  uint8_t ethDhcp;
+  uint8_t ethIp[4];
+  uint8_t ethSubnet[4];
+  uint8_t ethGateway[4];
+  uint8_t ethDns[4];
 };
 
 struct Info {
@@ -85,6 +141,7 @@ struct Info {
   uint32_t usedBytes;
   uint32_t id;
   uint64_t uptime;
+  uint32_t date;
   char name[20];
   uint32_t board;
 
@@ -102,6 +159,9 @@ struct Info {
   uint8_t peers;
   uint8_t wifi;
   uint8_t diagnostics;
+  uint8_t ethernet;
+  uint8_t ethSpeed;
+  uint8_t ethIp[4];
 };
 
 struct Ping {
@@ -176,7 +236,8 @@ struct Message {
 struct Dallas {
   uint8_t key;
   uint8_t command;
-  uint16_t subCommand;
+  uint8_t index;
+  uint8_t gpio;
   uint8_t address[8];
   float temp;
 };
@@ -189,16 +250,6 @@ struct Buffer {
   uint16_t count;
   int8_t data[256];
 };
-struct Discovery {
-  uint8_t key;
-  uint8_t command;
-  uint8_t status;
-  uint8_t empty;
-  uint32_t id;
-  uint32_t ip;
-  uint32_t lastSeen;
-};
-
 struct Device {
   uint8_t key;
   uint8_t command;
@@ -208,6 +259,8 @@ struct Device {
   char message[32];
   char rgb[8];
 };
+
+// Board protocol structs (display, speaker and screen screens).
 struct Display {
   uint8_t key;
   uint8_t command;
@@ -255,6 +308,11 @@ struct Screen {
   uint32_t sdFree;
   char name[20];
 };
+
+// Module-owned protocol structs. Generated from vuesp.config.yaml; enabled
+// modules are included in a deterministic order (see config/modules/*.yaml).
+// Included inside the packed region so module structs keep 1-byte alignment.
+#include "generated/protocol.modules.h"
 
 #pragma pack(pop)
 

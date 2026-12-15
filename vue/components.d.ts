@@ -11,19 +11,19 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    BlockDiagnostics: typeof import('./src/components/service/BlockDiagnostics.vue')['default']
     CardChart: typeof import('./src/components/dashboard/CardChart.vue')['default']
     PageBackdrop: typeof import('./src/components/ui/PageBackdrop.vue')['default']
-    PageHeader: typeof import('./src/components/ui/PageHeader.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    ScreenHomeCard: typeof import('./src/components/screen/ScreenHomeCard.vue')['default']
     ScreenPreview: typeof import('./src/components/screen/ScreenPreview.vue')['default']
     ScreenUploadDialog: typeof import('./src/components/screen/ScreenUploadDialog.vue')['default']
     ServiceGPIO: typeof import('./src/components/service/ServiceGPIO.vue')['default']
+    ServiceModbus: typeof import('./src/components/service/ServiceModbus.vue')['default']
     ServiceScreens: typeof import('./src/components/service/ServiceScreens.vue')['default']
+    ServiceSerial: typeof import('./src/components/service/ServiceSerial.vue')['default']
     ServiceSettings: typeof import('./src/components/service/ServiceSettings.vue')['default']
     ServiceStorage: typeof import('./src/components/service/ServiceStorage.vue')['default']
-    ServiceStorageSD: typeof import('./src/components/service/ServiceStorageSD.vue')['default']
     VIcons: typeof import('./src/components/ui/icons/VIcons.vue')['default']
   }
 }

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://vuesp.ru/schemas/vuesp.json",
+  "version": 1,
+  "repository": "https://github.com/bondrogeen/vuesp.lcd-2432S024C",
+  "name": "vuesp.lcd-2432S024C",
+  "summary": "Sunton ESP32-2432S024C: 2.4\" 240x320 TFT, CST820 capacitive touch, SD and a local Vuesp web interface.",
+  "description": "## Vuesp LCD 2432S024C\n\nESP32 firmware for the Sunton/DIYmalls ESP32-2432S024C board: 2.4\" 240x320 ILI9341 TFT (ST7789 build environment), CST820 capacitive touch, microSD, RGB LED, speaker, LDR and battery input.\n\nScriptRunner предоставляет функции `snext`, `sprev`, `sshow`, `sindex`, `sval`, `sreset`, `srefresh` и события `screen`, `swipe`, `touch`. На устройстве до 8 экранов с диагностикой, JPEG-картинками и живыми метками; SD-карта и LittleFS доступны через модуль storage и страницу `/device/storage/`. Проект включает стандартные возможности Vuesp: HTTP API под `/api`, Wi-Fi, dashboard, GPIO, discovery, файловый менеджер, виджеты и OTA.",
+  "descriptionEn": "## Vuesp LCD 2432S024C\n\nESP32 firmware for the Sunton/DIYmalls ESP32-2432S024C board: 2.4\" 240x320 ILI9341 TFT (ST7789 build environment), CST820 capacitive touch, microSD, RGB LED, speaker, LDR and battery input.\n\nScriptRunner exposes `snext`, `sprev`, `sshow`, `sindex`, `sval`, `sreset`, `srefresh` functions and `screen`, `swipe`, `touch` events. The device shows up to 8 screens with diagnostics, JPEG images and live labels; the SD card and LittleFS are available through the storage module and `/device/storage/`. The project includes the standard Vuesp features: `/api` HTTP endpoints, Wi-Fi, dashboard, GPIO, discovery, file manager, widgets and OTA.",
+  "logo": "github/images/logo.png",
+  "screenshots": [],
+  "platforms": [
+    "ESP32"
+  ],
+  "tags": [
+    "esp32",
+    "lcd",
+    "tft",
+    "touch",
+    "ili9341",
+    "cst820",
+    "sd",
+    "vuesp"
+  ],
+  "firmware": {
+    "version": "6.10.0",
+    "board": "esp32"
+  },
+  "links": {
+    "docs": "https://github.com/bondrogeen/vuesp.lcd-2432S024C/blob/master/DOCS.md"
+  },
+  "license": "MIT",
+  "createdWith": "vuesp-create@1.0.1",
+  "template": {
+    "source": "github:bondrogeen/vuesp",
+    "ref": "master",
+    "commit": "3ff77dd4bc3b1c3d0953b6a6b7ec1ea5fda76800"
+  }
+}

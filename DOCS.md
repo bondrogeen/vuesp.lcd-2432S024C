@@ -1,20 +1,31 @@
 # ESP32-2432S024C — экран, тач, SD и Vuesp
 
-**Коротко:** `vuesp.lcd-2432S024C` — прошивка Vuesp **5.0.0** для платы **Sunton/DIYmalls ESP32-2432S024C**. Это ESP32 с экраном 2.4" 240×320 (ILI9341), ёмкостным тачем CST820, microSD, RGB-светодиодом, динамиком, LDR и входом батареи. Web UI — **5.0.0**.
+**Коротко:** `vuesp.lcd-2432S024C` — прошивка Vuesp **6.10.0** для платы **Sunton/DIYmalls ESP32-2432S024C**. Это ESP32 с экраном 2.4" 240×320 (ILI9341 или ST7789), ёмкостным тачем CST820, microSD, RGB-светодиодом, динамиком, LDR и входом батареи. Web UI — **6.10.0** на `vuesp-components@6.6.0`.
 
 ## Что это за устройство
 
 Плата собрана вокруг ESP32:
 
-- 2.4" TFT 240×320, драйвер **ILI9341**;
+- 2.4" TFT 240×320, драйвер **ILI9341** (по умолчанию) или **ST7789** (отдельное окружение);
 - ёмкостный тач **CST820** по I2C;
-- microSD на отдельном SPI;
+- microSD на VSPI, подключена через штатный модуль `storage`;
 - RGB-светодиод (общий анод, active-low);
 - динамик через DAC GPIO26 и усилитель FM8002A;
 - LDR на GPIO34 и вход батареи на GPIO35;
 - USB-C с CH340, кнопки BOOT/RESET.
 
-В первой версии локальный экран показывает статусы и диагностику, а веб-интерфейс даёт страницы управления экраном/тачем/SD и конструктор дополнительных экранов с картинками и живыми данными. OTA и стандартные возможности Vuesp сохранены.
+Локальный экран показывает статусы и диагностику, а веб-интерфейс даёт страницы управления экраном/тачем/хранилищем и конструктор дополнительных экранов с картинками и живыми данными. OTA, discovery, GPIO, dashboard и ScriptRunner на bytecode VM входят в штатный набор Vuesp 6.10.
+
+## Архитектура 6.10
+
+- `vuesp.config.yaml` — единый файл настроек проекта: версия прошивки, `deviceName`, борд `esp32`, фичи (`script`, `dashboard`, `discovery`, `storage`), `storage.sd` (`enabled: true`, `bus: spi`, `cs: 5`, `frequency: 4000`), сеть, лимиты VM, события/функции ScriptRunner, меню и карточки dashboard.
+- `config/modules/*.yaml` — описания модулей (firmware-файлы, web-страницы, локали, протокол, события/функции).
+- `src/generated/*` — сгенерированные `vuespConfig.h`, `scriptManifest.h`, `defaultScripts.h`, `gpioConfig.h`, `protocol.modules.h`; `vue/src/generated/*` — конфиг и манифест для UI.
+- `platformio.generated.ini` — генерируемые `firmware_version`, `device_name`, `default_envs` и `build_src_filter`.
+- `src/config/ConfigStore` + `src/config/ConfigFormat` — бинарное хранилище настроек `/tmp/config.bin` в LittleFS: заголовок/записи с CRC-32, ключи `device`, `ports`, `display`, `speaker`, `screen`, `settings` и др.; отложенная запись и запись не чаще 1 раза в секунду.
+- `src/runner/bytecode` — bytecode VM (`VBC1`), верификатор, упаковка скриптов `/www/scripts.bc`, HTTP API `/api/vm/*` и WebSocket-команды ScriptRunner.
+- `src/storage/sd_manager` + `src/files/storage` — штатный модуль SD и общие файловые операции; `src/screen`, `src/display`, `src/touch`, `src/speaker` — платовые модули.
+- `src/webserver` — ESPAsyncWebServer: HTTP API под `/api`, WebSocket `/esp`, Basic Auth при `settings.authMode`, SPA-фолбэк на LittleFS.
 
 ## Характеристики
 
@@ -22,11 +33,12 @@
 | --- | --- |
 | MCU | ESP32, 240 МГц |
 | Flash / SRAM | 4 МБ / 520 КБ, PSRAM нет |
-| Экран | 2.4", 240×320, ILI9341 |
+| Экран | 2.4", 240×320, ILI9341 / ST7789 |
 | Тач | CST820, I2C 0x15 |
-| SD | microSD по SPI |
+| SD | microSD по SPI (VSPI, CS5) |
 | Разделы | `default.csv` (OTA, 2×1.25 МБ app) |
-| Среда | PlatformIO + Arduino |
+| Среда | PlatformIO + Arduino, `espressif32@7.0.1` |
+| Версии | firmware 6.10.0, web 6.10.0, `vuesp-components@6.6.0` |
 
 ## Распиновка
 
@@ -59,7 +71,7 @@
 | Battery | 35 | ADC, input-only, выведен на P3 |
 | BOOT | 0 | strapping, кнопка BOOT |
 
-Дисплей и SD разнесены по разным SPI: TFT_eSPI использует HSPI (`USE_HSPI_PORT`), SD — VSPI.
+Дисплей и SD разнесены по разным SPI: TFT_eSPI использует HSPI (`USE_HSPI_PORT=1`), SD — VSPI через `SD.begin(5, SPI, 4000000)`.
 
 ### Полная карта GPIO
 
@@ -133,27 +145,34 @@
 
 Подсветка управляется ШИМ на GPIO27. Яркость 0 выключает подсветку.
 
-Экранов может быть несколько: свайп влево/вправо перелистывает их по кругу, внизу рисуются точки-индикаторы. Диагностика — экран 0, она всегда остаётся доступной.
+Экранов может быть несколько: свайп влево/вправо перелистывает их по кругу, внизу рисуются точки-индикаторы. Стандартный экран после сброса — диагностика Status; экраны можно добавлять, менять местами и удалять, а при удалении последнего выполняется сброс к статусу.
 
 ## Веб-страница Display и dashboard
 
-Плитки dashboard: **brightness** (0–255), **backlight** (вкл/выкл), **orientation** (альбомная/перевёрнутая), **touch** (состояние/координаты) и **SD** (занято/всего).
+На главной странице есть карточка **Экраны** (`ScreenHomeCard`): превью активного экрана 320×240, загрузка картинки в диалоге с выбором LittleFS/SD, счётчик экранов и ссылка на `/device/display/`.
 
 Страница **`/device/display/`** объединяет управление экранами:
 
-- список экранов, загрузка картинок, живые метки, свайп.
+- сверху превью активного экрана 320×240, яркость, ориентация, переключатель свайпа, свободное место LittleFS/SD и сброс;
+- список до 8 карточек экранов: настройка, показ, перемещение и удаление;
+- добавление экранов с картинкой, данными и статусом; новый экран сразу сохраняется и активируется;
+- изменения сохраняются автоматически с задержкой 400 мс, плюс есть кнопка «Сохранить»;
+- раскрытие карточки активирует экран; при удалении неиспользуемая картинка удаляется из своего хранилища (LittleFS/SD), при удалении последнего экрана выполняется сброс к стандартному статусу;
+- загрузка картинок, живые метки и предупреждение о кириллице.
 
-Яркость, подсветка и ориентация управляются плитками dashboard; настройки хранятся в `ConfigStore` (`/tmp/config.bin`). Состояние тача и SD-карты остаётся доступно через GPIO/dashboard и страницу `/device/storage/`.
+Яркость, подсветка, ориентация, тач, SD, LDR, батарея, кнопка, beep и палитра RGB управляются плитками dashboard (`vue/json/dashboard.json`). Настройки хранятся в `ConfigStore` (`/tmp/config.bin`). Состояние тача и SD-карты доступно через GPIO/dashboard и страницу `/device/storage/`.
 
-Протокол: `KEY_DISPLAY` (15), структура `Display` (44 байта). Команды: `CMD_GET`, `CMD_SET`.
+Протокол: `KEY_DISPLAY` (22), структура `Display` (44 байта). Команды: `CMD_GET`, `CMD_SET`.
 
 ## Экраны, картинки и скрипты
 
 Раздел **Screens** на странице `/device/display/` позволяет собрать до 8 экранов:
 
 - **Status** — встроенная диагностика;
-- **Image** — JPEG 320×240, загруженный через браузер;
+- **Image** — JPEG 320×240, загруженный через браузер (LittleFS или SD);
 - **Data** — цветной фон и до 8 текстовых меток.
+
+Новый экран добавляется кнопкой, сразу сохраняется в `/screens.cfg` и активируется. Карточка экрана раскрывается для редактирования названия, меток и фона. Изменения сохраняются автоматически (debounce 400 мс) и вручную кнопкой «Сохранить». Пустые метки Status-экрана не редактируются: он показывает встроенную диагностику.
 
 ### Загрузка картинки
 
@@ -181,53 +200,87 @@
 Пример скрипта для экрана Data:
 
 ```text
-while:1;
-  $f0=$p35*3.3/4095*2;
-  $u0=$p34;
+while ($u0 < 100) {
+  $u0 = $p34;
+  $f0 = $p35 * 3.3 / 4095 * 2;
+  sval(0, $f0);
   wait(1s);
-end;
+}
 ```
 
-### Функции ScriptRunner
+### ScriptRunner (bytecode VM)
 
-| Функция | Назначение |
-| --- | --- |
-| `sshow(n)` | показать экран `n` (с нуля) |
-| `snext()` / `sprev()` | следующий / предыдущий экран |
-| `sindex()` | вернуть индекс активного экрана |
-| `sval(slot, value)` | задать метке текст или число вручную |
-| `sreset(slot)` | вернуть метке шаблон |
-| `srefresh()` | перерисовать экран |
+Скрипты компилируются в bytecode `VBC1` (пакет `/www/scripts.bc`, лимит 512 байт на скрипт, 6 слотов кэша, до 15 сохранённых скриптов). Функции и события задаются в `vuesp.config.yaml`: id и арность попадают в `src/generated/scriptManifest.h` и `vue/src/generated/scriptManifest.ts`, а `/api/vm/capabilities` возвращает фактический манифест устройства.
 
-События: `screen` (`$e0` — новый индекс), `swipe` (`$e0` — +1/−1, `$e1` — индекс), `touch` (`$e0`/`$e1` — x/y, `$e2` — индекс). Пример:
+Функции:
+
+| ID | Функция | Назначение |
+| ---: | --- | --- |
+| 1 | `fade(port, value, time)` | плавное изменение PWM-порта |
+| 2 | `udp(peer, value)` | отправка UDP-пакета |
+| 3 | `snext()` | следующий экран |
+| 4 | `sprev()` | предыдущий экран |
+| 5 | `sshow(n)` | показать экран `n` (с нуля) |
+| 6 | `sindex()` | вернуть индекс активного экрана |
+| 7 | `sval(slot, value)` | задать метке текст или число вручную |
+| 8 | `udpData(type)` | прочитать полезную нагрузку последнего UDP-пакета |
+| 13 | `sreset(slot)` | вернуть метке шаблон |
+| 14 | `ds(id)` | температура датчика Dallas |
+| 15 | `dsCount()` | число датчиков Dallas |
+| 16 | `srefresh()` | перерисовать активный экран |
+
+События:
+
+| ID | Событие | Аргументы |
+| ---: | --- | --- |
+| 1 | `btn` | `gpio`, `value` |
+| 2 | `btn_c` | `gpio`, `value`, `count` |
+| 3 | `btn_l` | `gpio`, `value` |
+| 4 | `btn_r` | `gpio`, `value` |
+| 5 | `screen` | `index` |
+| 6 | `time` | `hours`, `minutes` |
+| 7 | `swipe` | `direction`, `index` |
+| 8 | `touch` | `x`, `y`, `index` |
+| 10 | `udp` | `peer`, `type`, `size` |
+
+События `screen`, `swipe`, `touch` эмитятся экраном устройства, `btn*` — GPIO-кнопками, `time` — раз в секунду, `udp` — модулем discovery. Пример:
 
 ```text
-on('btn_c');
+on('btn_c', (gpio, value, count) => {
   snext();
-end;
+  log('screen', sindex());
+});
+```
+
+```text
+on('touch', (x, y, index) => {
+  log('touch', x, y, index);
+});
 ```
 
 ### Примеры скриптов
 
-Стартовый набор лежит в `vue/public/scripts.txt` и после `build-web` попадает на устройство как `/www/scripts.txt`:
+Стартовый набор лежит в `scripts/defaults/*.js`, компилируется в `src/generated/defaultScripts.h` и на устройстве доступен как `/www/scripts.bc`:
 
-| ID | Имя | Что делает |
-| ---: | --- | --- |
-| 0 | `boot` | пишет приветствие в лог, экраны не меняет |
-| 1 | `screen_next` | показывает экран 1 и логирует индекс |
-| 2 | `screen_tour` | по очереди показывает экраны 0–2 по 2 секунды |
-| 3 | `touch_log` | логирует `touch`: x, y и индекс экрана |
-| 4 | `swipe_log` | логирует `swipe`: направление и индекс |
-| 5 | `screen_log` | логирует `screen` при смене экрана |
-| 6 | `data_counter` | пишет числа 0–99 в метку 0 через `sval()` |
+| Имя | Что делает |
+| --- | --- |
+| `boot` | пишет приветствие в лог, экраны не меняет |
+| `data_counter` | пишет числа 0–99 в метку 0 через `sval()` |
+| `gpio_demo` | мигает GPIO22 три раза |
+| `gpio_events` | примеры обработчиков `btn_c`, `btn_l`, `btn_r` |
+| `screen_log` | логирует `screen` при смене экрана |
+| `screen_next` | показывает экран 1 и логирует индекс |
+| `screen_tour` | по очереди показывает экраны 0–2 по 2 секунды |
+| `swipe_log` | логирует `swipe`: направление и индекс |
+| `touch_log` | логирует `touch`: x, y и индекс экрана |
 
 `data_counter` рассчитан на экран типа **Data** с меткой `slot=0`. События `touch`, `swipe` и `screen` регистрируются только после ручного запуска соответствующего скрипта.
 
-Подсказки для редактора: `sshow`, `snext`, `sprev`, `sindex`, `sval`, `sreset`, `srefresh` и события `screen/swipe/touch` лежат в `vue/json/suggestions.json`. Глобальные `fade()`, `udp()` и `http()` приходят из `vuesp-components`.
+Подсказки для редактора: `vue/json/suggestions.json` содержит только платовые функции `sshow`, `snext`, `sprev`, `sindex`, `sval`, `sreset`, `srefresh` и события `screen`, `swipe`, `touch` — без дублей глобальных функций/событий. Глобальные `fade()`, `udp()`, `udpData()`, `ds()`, `dsCount()` и события `btn*`, `time`, `udp` приходят из манифеста, собранного из `vuesp.config.yaml`.
 
 ### Конфиг и API
 
-Раскладка хранится в **`/screens.cfg`** (текст, до 6 КБ), активный экран и режим свайпа — в `ConfigStore`. Картинки лежат в `/images/` на LittleFS или SD. Формат строк:
+Раскладка хранится в **`/screens.cfg`** (текст, до 6 КБ), активный экран и режим свайпа — в `ConfigStore` (`/tmp/config.bin`). Картинки лежат в `/images/` на LittleFS или SD. Формат строк:
 
 ```text
 V1
@@ -237,21 +290,33 @@ screen=2|Data|data|#000000
 label=2|0|8|16|304|32|4|#00FF88|left|Temp: {f0} C
 ```
 
-HTTP API:
+HTTP API (все пути под `/api`):
 
 | Метод | URI | Назначение |
 | --- | --- | --- |
-| GET | `/screens` | JSON со списком экранов, активным и свободным местом |
-| POST | `/screens` | multipart `config` с текстом `screens.cfg` |
-| GET | `/screens/image?location=lfs&file=/images/x.jpg` | отдать JPEG |
-| POST | `/screens/image?name=x&location=lfs` | multipart `file`, лимит 300 КБ |
-| DELETE | `/screens/image?location=lfs&file=/images/x.jpg` | удалить файл |
-| POST | `/screens/activate?index=1` | показать экран |
-| POST | `/screens/state?swipe=0` | включить/выключить свайп |
-| POST | `/screens/reset` | вернуть один статусный экран |
-| GET | `/screens/probe?x=0&y=0&w=32&h=32` | диагностика: сколько пикселей отличается от чёрного |
+| GET | `/api/screens` | JSON: `active`, `count`, `width`, `height`, `brightness`, `rotation`, `swipe`, `fsFree`, `sdFree`, `screens` |
+| POST | `/api/screens` | multipart `config` с текстом `screens.cfg` |
+| GET | `/api/screens/image?location=lfs&file=/images/x.jpg` | отдать JPEG |
+| POST | `/api/screens/image?name=x&location=lfs` | multipart `file`, лимит 300 КБ |
+| DELETE | `/api/screens/image?location=lfs&file=/images/x.jpg` | удалить файл |
+| POST | `/api/screens/activate?index=1` | показать экран |
+| GET | `/api/screens/state` | JSON состояния: `state`, `active`, `count`, `width`, `height`, `brightness`, `rotation`, `swipe`, `heap`, `free`, `fsFree`, `sdFree` |
+| POST | `/api/screens/state?swipe=0` | свайп (`swipe=1\|0`), яркость (`brightness=0..255`), ориентация (`rotation=1\|3`) |
+| POST | `/api/screens/reset` | вернуть один статусный экран |
+| GET | `/api/screens/probe?x=0&y=0&w=32&h=32` | диагностика: сколько пикселей отличается от чёрного |
 
-Протокол: `KEY_SCREEN` (17), структура `Screen` (44 байта). Команды: `CMD_GET`, `CMD_SET` (активный экран и свайп), `CMD_CHANGE` (следующий), `CMD_RESTORE`. На dashboard есть плитка **screen** с именем активного экрана и переходом к следующему.
+Протокол: `KEY_SCREEN` (24), структура `Screen` (44 байта). Команды: `CMD_GET`, `CMD_SET` (активный экран и свайп), `CMD_CHANGE` (следующий), `CMD_RESTORE`. На dashboard есть плитки экрана/данных.
+
+### ScriptRunner API
+
+| Метод | URI | Назначение |
+| --- | --- | --- |
+| GET | `/api/vm/capabilities` | лимиты, функции и события VM |
+| GET | `/api/vm/list` | список сохранённых скриптов и их состояний |
+| GET | `/api/vm/bytecode?name=...` | скачать bytecode скрипта |
+| POST | `/api/vm/bytecode?name=...&run=1` | загрузить bytecode (multipart/body), опционально запустить |
+
+WebSocket `/esp` также принимает бинарные команды ScriptRunner (`KEY_SCRIPTCMD`).
 
 ## Тач CST820
 
@@ -263,27 +328,33 @@ HTTP API:
 
 ## SD-карта и файловый менеджер
 
-SD монтируется на VSPI:
+SD подключена через штатный модуль `storage` (`storage.sd.enabled: true`, `bus: spi`, `cs: 5`, `frequency: 4000`):
 
-- CS5, SCK18, MISO19, MOSI23;
-- при отсутствии карты попытки повторяются раз в 30 секунд;
+- CS5, SCK18, MISO19, MOSI23 (VSPI);
+- карта монтируется при старте (`setupStorage()`) и по запросу через `sdInfo()`;
 - в UI и на экране показываются объём и занятое место.
 
-На странице **`/device/storage/`** два блока: **File Browser** для LittleFS и **SD card** для карты. SD-блок умеет:
+На странице **`/device/storage/`** штатные `StorageCard` показывают **LittleFS** и **SD** (если `storage.sd.enabled`). Доступны:
 
-- входить в папки и возвращаться по хлебным крошкам;
-- показывать файлы и их размер;
-- загружать файлы и создавать недостающие папки;
-- скачивать файлы;
-- удалять файлы и пустые папки;
-- перетаскивать файлы и папки между LittleFS и SD (копирование, папки — рекурсивно).
+- вход в папки и возврат по хлебным крошкам;
+- просмотр файлов и их размера;
+- загрузка файлов и создание папок;
+- переименование/перемещение и удаление;
+- скачивание файлов;
+- перетаскивание файлов и папок между LittleFS и SD (копирование через `/api/copy`, папки — рекурсивно).
 
-HTTP API SD: `GET /sd/list?path=/`, `GET /sd?file=/path` (скачать), `POST /sd` (multipart `file[i]`), `DELETE /sd?file=/path`, `POST /sd?format=true` (полное форматирование FAT через `f_mkfs`). Формат в UI требует подтверждения и стирает все данные карты. Длинные имена файлов обрезаются многоточием, полное имя показывается во всплывающей подсказке. При перетаскивании файла или папки на другой блок прошивка копирует его рекурсивно; существующий файл перезаписывается, оба списка перезагружаются.
+HTTP API:
+
+- LittleFS: `/api/fs` — `GET ?file=/path`, `POST` (multipart `file[i]`), `DELETE ?file=/path&recursive=1`, `POST ?format=true`, `POST ?mkdir=/path`, `POST ?rename=/from&to=/to`.
+- SD: `GET /api/sd/info`, `GET /api/sd/list?path=/`, `GET /api/sd?file=/path`, `POST /api/sd` (multipart `file[i]`), `DELETE /api/sd?file=/path&recursive=1`, `POST /api/sd/mkdir?path=/dir`, `POST /api/sd/rename?from=/a&to=/b`, `POST /api/sd/format?fat=16|32`.
+- Копирование между хранилищами: `POST /api/copy?from=fs|sd&to=sd|fs&file=/path&dir=/dest/`.
+
+Форматирование SD на ESP32 в штатном storage недоступно: `sdFormatSupported()` возвращает `false`, `/api/sd/format` отвечает `{"state":false}`, а UI не показывает действие форматирования. Отформатируйте карту на ПК (FAT32/FAT16).
 
 ## RGB, динамик, LDR, батарея и кнопка
 
-- **RGB** R4/G16/B17 — три PWM-порта, active-low (255 = выключено). На dashboard есть карточка **palette** на базе `CardBase`: палитра цветов, свой color picker, включение/выключение. Текущий цвет хранится в `Device.rgb` как `#RRGGBB` или пустая строка; карточка отправляет один `KEY_DEVICE` с `CMD_SET`, прошивка атомарно обновляет все три канала. Код: `../vuesp-components/src/components/dashboard/cards/CardPalette.vue`; после правок библиотеки нужен `npm run build` в `vuesp-components`.
-- **Динамик** GPIO26 — отдельный протокол `KEY_SPEAKER` (16), короткий beep через `tone()`. На dashboard есть плитка **beep**; частота/длительность по умолчанию 1000 Гц / 150 мс. Усилитель FM8002A имеет фиксированный коэффициент, поэтому `volume` сохраняется, но не меняет громкость.
+- **RGB** R4/G16/B17 — три PWM-порта, active-low (255 = выключено). На dashboard есть карточка **palette** типа `palette` на базе `CardPalette` из `vuesp-components@6.6.0`. Текущий цвет хранится в `Device.rgb` как `#RRGGBB` или пустая строка; карточка отправляет один `KEY_DEVICE` с `CMD_SET`, прошивка атомарно обновляет все три канала.
+- **Динамик** GPIO26 — отдельный протокол `KEY_SPEAKER` (23), короткий beep через `tone()`. На dashboard есть плитка **beep**; частота/длительность по умолчанию 1000 Гц / 150 мс. Усилитель FM8002A имеет фиксированный коэффициент, поэтому `volume` сохраняется, но не меняет громкость.
 - **LDR** GPIO34 — ADC-порт; на dashboard плитка `light` показывает процент.
 - **Батарея** GPIO35 — ADC-порт; плитка `battery` показывает напряжение из расчёта делителя 1:2 (при другой схеме нужно калибровать).
 - **Кнопка BOOT** GPIO0 — вход с прерыванием; плитка `button` показывает `PRESSED`/`RELEASED`, события `btn_c`/`btn_l` доступны ScriptRunner. Не удерживайте кнопку при включении — это strapping-пин.
@@ -301,7 +372,10 @@ HTTP API SD: `GET /sd/list?path=/`, `GET /sd?file=/path` (скачать), `POST
 ```bash
 cd vue
 npm ci
-npm run protocol
+npm run check
+npm run bytecode:check
+npm run test:script
+npm run tests
 npm run build-web
 
 cd ..
@@ -309,7 +383,14 @@ cd ..
 ~/.platformio/penv/bin/pio run -e esp32 -t buildfs
 ```
 
-`vuesp-components` подключён к `vue` как `file:../../../vuesp-components`. После правок в его `src` соберите библиотеку (`cd ../../vuesp-components && npm run build`), иначе устройство продолжит использовать старый `dist`.
+Окружения PlatformIO:
+
+| Env | Драйвер | Флаги |
+| --- | --- | --- |
+| `esp32` | ILI9341 | `-D ILI9341_DRIVER=1` + общие TFT-флаги |
+| `esp32-st7789` | ST7789 | `-D ST7789_DRIVER=1` + общие TFT-флаги |
+
+Общие TFT-флаги: `TFT_WIDTH=240`, `TFT_HEIGHT=320`, `TFT_MISO=12`, `TFT_MOSI=13`, `TFT_SCLK=14`, `TFT_CS=15`, `TFT_DC=2`, `TFT_RST=-1`, `TFT_BL=27`, `USE_HSPI_PORT=1`, `LOAD_GLCD/FONT2/FONT4`, `SPI_FREQUENCY=40000000`. `default_envs = esp32` в `platformio.generated.ini`; второй env собирается явно через `-e esp32-st7789`.
 
 Заливка:
 
@@ -318,24 +399,35 @@ cd ..
 ~/.platformio/penv/bin/pio run -e esp32 -t uploadfs
 ```
 
-OTA: обновление прошивки через `/update`, веб-файлы — через `/fs` или полный `littlefs.bin`. Раздел `default.csv` оставляет два OTA-слота по 1.25 МБ.
-
-> `pio run -t uploadfs` пересоздаёт LittleFS целиком: пропадут `/tmp/config.bin` (Wi-Fi, яркость, порты), `/screens.cfg` и загруженные картинки. Для обновления только веб-интерфейса загружайте файлы через `POST /fs`.
-
-Если панель не ILI9341, а ST7789:
+Для ST7789:
 
 ```bash
 ~/.platformio/penv/bin/pio run -e esp32-st7789 -t upload
+~/.platformio/penv/bin/pio run -e esp32-st7789 -t uploadfs
 ```
+
+OTA и файлы:
+
+- прошивка и `littlefs.bin` — через `POST /api/update`;
+- отдельные файлы LittleFS — через `POST /api/fs` (`/api/update` с `littlefs.bin` перезаписывает FS целиком);
+- SD — через `/api/sd` и `/api/copy`;
+- API ScriptRunner — `/api/vm/*`;
+- экраны — `/api/screens*`;
+- recovery — `/recovery`.
+
+Раздел `default.csv` оставляет два OTA-слота по 1.25 МБ.
+
+> `pio run -t uploadfs` пересоздаёт LittleFS целиком: пропадут `/tmp/config.bin` (Wi-Fi, яркость, порты, состояние экранов), `/screens.cfg` и загруженные картинки. Для обновления только веб-интерфейса загружайте файлы через `POST /api/fs`.
 
 ## Ограничения
 
 - Нет PSRAM; локальный UI без LVGL, только TFT_eSPI.
 - Ориентация локального экрана — альбомная (1/3).
-- SD — отдельный файловый менеджер; формат SD стирает карту полностью и требует подтверждения.
+- SD — штатный модуль storage; форматирование SD на ESP32 недоступно.
 - LDR/батарея без калибровки.
 - RGB active-low; не путать 0 и 255.
 - Драйвер экрана определяется при сборке; ILI9341 и ST7789 — разные окружения.
+- Шрифт TFT_eSPI только ASCII; кириллица в метках заменяется на `?`.
 
 ## Источники
 

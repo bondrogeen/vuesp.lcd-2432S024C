@@ -6,12 +6,9 @@ import { storeToRefs } from 'pinia';
 import { useAppStore } from '@/stores/AppStore';
 
 import { getPageTitle } from 'vuesp-components/helpers';
+import { SERVICE_PAGES } from '@/generated/servicePages';
 
-import ServiceGPIO from '@/components/service/ServiceGPIO.vue';
 import ServiceScreens from '@/components/service/ServiceScreens.vue';
-import ServiceStorage from '@/components/service/ServiceStorage.vue';
-import ServiceStorageSD from '@/components/service/ServiceStorageSD.vue';
-import ServiceSettings from '@/components/service/ServiceSettings.vue';
 
 const appStore = useAppStore();
 const { menu } = storeToRefs(appStore);
@@ -21,10 +18,14 @@ const router = useRouter();
 
 const show = ref(false);
 
-const title = computed(() => getPageTitle(menu.value, route.fullPath)?.name);
-const page = computed(() => route.params.page);
-
-const isPage = (value: string) => page.value === value;
+const page = computed(() => String(route.params.page ?? ''));
+const servicePage = computed(() => {
+  const key = page.value;
+  return Object.prototype.hasOwnProperty.call(SERVICE_PAGES, key)
+    ? SERVICE_PAGES[key as keyof typeof SERVICE_PAGES]
+    : null;
+});
+const title = computed(() => getPageTitle(menu.value, route.fullPath)?.name ?? 'message.pageNotFound');
 
 onMounted(() => {
   if (page.value === 'screens') {
@@ -41,24 +42,19 @@ onMounted(() => {
 <template>
   <div>
     <div class="mb-6 flex items-center justify-between">
-      <h1>{{ $t(title || '') }}</h1>
+      <h1>{{ $t(title) }}</h1>
 
       <div id="device-slot"></div>
     </div>
 
     <template v-if="show">
-      <ServiceSettings v-if="isPage('settings')" />
+      <component :is="servicePage" v-if="servicePage" />
 
-      <div v-if="isPage('storage')" class="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-        <ServiceStorage />
-        <ServiceStorageSD />
-      </div>
-
-      <ServiceGPIO v-if="isPage('gpio')" />
-
-      <div v-if="isPage('display')" class="flex flex-col gap-4">
+      <div v-else-if="page === 'display'" class="flex flex-col gap-4">
         <ServiceScreens />
       </div>
+
+      <p v-else class="text-sm text-gray-dark-25 dark:text-gray-main">{{ $t('message.pageNotFound') }}</p>
     </template>
   </div>
 </template>

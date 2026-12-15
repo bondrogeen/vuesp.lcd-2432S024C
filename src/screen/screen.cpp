@@ -1,7 +1,6 @@
 #include "./screen.h"
 
 #include <LittleFS.h>
-#include <SD.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,10 +9,15 @@
 #include "../config/ConfigStore.h"
 #include "../display/display.h"
 #include "../gpio/gpio.h"
-#include "../runner/runner.h"
-#include "../sd/sd.h"
+#include "../runner/runnerTypes.h"
+#include "../storage/sd_manager.h"
+#include "../tasks/tasks.h"
 #include "../touch/touch.h"
-#include "../webserver/webserver.h"
+#include "../webserver/ws.h"
+#include "../const/features.h"
+#if VUESP_SCRIPT
+#include "../runner/bytecode/BytecodeService.h"
+#endif
 
 Screen screen = {KEY_SCREEN};
 ScreenEntry screenEntries[SCREEN_MAX];
@@ -421,7 +425,10 @@ void screenTelemetry() {
   screen.height = tft.height();
   screen.switchCount = screenSwitchCount;
   screen.fsFree = (uint32_t)(LittleFS.totalBytes() - LittleFS.usedBytes());
-  screen.sdFree = sdReady ? (uint32_t)(SD.totalBytes() - SD.usedBytes()) : 0;
+  uint64_t sdTotal = 0;
+  uint64_t sdUsed = 0;
+  const bool sdAvailable = sdInfo(sdTotal, sdUsed);
+  screen.sdFree = sdAvailable ? (uint32_t)(sdTotal - sdUsed) : 0;
   memset(screen.name, 0, sizeof(screen.name));
   if (screenCount) {
     strncpy(screen.name, screenEntries[screenActive].name, sizeof(screen.name) - 1);
@@ -479,19 +486,35 @@ static bool tokenValue(const char* token, size_t length, char* out, size_t size)
 
   switch (kind) {
     case 'u':
-      snprintf(out, size, "%lu", (unsigned long)scriptRunner.getUintVar(index));
+#if VUESP_SCRIPT
+      snprintf(out, size, "%lu", (unsigned long)bytecodeService.vm().getUintVar(index));
+#else
+      snprintf(out, size, "%lu", 0UL);
+#endif
       break;
     case 'i':
-      snprintf(out, size, "%ld", (long)scriptRunner.getIntVar(index));
+#if VUESP_SCRIPT
+      snprintf(out, size, "%ld", (long)bytecodeService.vm().getIntVar(index));
+#else
+      snprintf(out, size, "%ld", 0L);
+#endif
       break;
     case 'f': {
       char format[8];
       snprintf(format, sizeof(format), "%%.%uf", (unsigned)decimals);
-      snprintf(out, size, format, scriptRunner.getFloatVar(index));
+#if VUESP_SCRIPT
+      snprintf(out, size, format, bytecodeService.vm().getFloatVar(index));
+#else
+      snprintf(out, size, format, 0.0f);
+#endif
       break;
     }
     case 's':
-      snprintf(out, size, "%s", scriptRunner.getStringVar(index));
+#if VUESP_SCRIPT
+      snprintf(out, size, "%s", bytecodeService.vm().getStringVar(index));
+#else
+      snprintf(out, size, "%s", "");
+#endif
       break;
     case 'p': {
       uint16_t portValue = 0;
@@ -620,7 +643,12 @@ void screenShow(uint8_t index, bool save) {
 
   if (changed) {
     screenSwitchCount++;
-    scriptRunner.emitEvent("screen", 1, (int32_t)screenActive);
+#if VUESP_SCRIPT
+    {
+      const int32_t params[1] = {(int32_t)screenActive};
+      bytecodeService.emitEvent("screen", 1, params);
+    }
+#endif
   }
 
   screenRenderFull();
@@ -814,10 +842,20 @@ static void handleGestures(uint32_t now) {
     if (screenSwipeEnabled && screenCount > 1 && absX >= 40 && absX > absY && elapsed < 600) {
       const int8_t direction = dx < 0 ? 1 : -1;
       screenNext(direction);
-      scriptRunner.emitEvent("swipe", 2, (int32_t)direction, (int32_t)screenActive);
+#if VUESP_SCRIPT
+      {
+        const int32_t params[2] = {(int32_t)direction, (int32_t)screenActive};
+        bytecodeService.emitEvent("swipe", 2, params);
+      }
+#endif
     } else if (absX < 20 && absY < 20 && elapsed < 800) {
-      scriptRunner.emitEvent("touch", 3, (int32_t)touchX, (int32_t)touchY,
-                             (int32_t)screenActive);
+#if VUESP_SCRIPT
+      {
+        const int32_t params[3] = {(int32_t)touchX, (int32_t)touchY,
+                                   (int32_t)screenActive};
+        bytecodeService.emitEvent("touch", 3, params);
+      }
+#endif
     }
   }
 
@@ -835,13 +873,15 @@ void setupScreen() {
   screenActive = screenState.active;
   screenSwipeEnabled = screenState.swipe != 0;
 
-  scriptRunner.registerFunction("snext", snextHandler);
-  scriptRunner.registerFunction("sprev", sprevHandler);
-  scriptRunner.registerFunction("sshow", sshowHandler);
-  scriptRunner.registerFunction("sindex", sindexHandler);
-  scriptRunner.registerFunction("sval", svalHandler);
-  scriptRunner.registerFunction("sreset", sresetHandler);
-  scriptRunner.registerFunction("srefresh", srefreshHandler);
+#if VUESP_SCRIPT
+  bytecodeService.vm().registerFunction(3, snextHandler);
+  bytecodeService.vm().registerFunction(4, sprevHandler);
+  bytecodeService.vm().registerFunction(5, sshowHandler);
+  bytecodeService.vm().registerFunction(6, sindexHandler);
+  bytecodeService.vm().registerFunction(7, svalHandler);
+  bytecodeService.vm().registerFunction(13, sresetHandler);
+  bytecodeService.vm().registerFunction(16, srefreshHandler);
+#endif
 
   screenInitialised = true;
   screenRenderFull();

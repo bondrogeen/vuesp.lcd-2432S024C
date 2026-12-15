@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "project": {
+    "name": "vuesp.lcd-2432S024C",
+    "board": "esp32",
+    "buildProfile": "standard",
+    "firmwareVersion": "6.10.0",
+    "deviceName": "vuesp.lcd-2432",
+    "defaultEnv": "esp32"
+  },
+  "features": {
+    "dashboard": true,
+    "discovery": true,
+    "ethernet": false,
+    "modbus": false,
+    "script": true,
+    "serial": false,
+    "storage": true
+  },
+  "enabledModules": [
+    "dashboard",
+    "discovery",
+    "script",
+    "storage"
+  ],
+  "firmware": {
+    "files": [
+      "src/discovery",
+      "src/runner",
+      "src/storage"
+    ],
+    "srcFilter": "+<*> -<tests/*> -<modbus/*> -<serial/*>"
+  },
+  "web": {
+    "pages": {
+      "gpio": true,
+      "settings": true,
+      "storage": true
+    },
+    "menu": [
+      {
+        "name": "menu.home",
+        "icon": "home",
+        "path": "/"
+      },
+      {
+        "name": "menu.dashboard",
+        "icon": "dashboard",
+        "path": "/dashboard/"
+      },
+      {
+        "name": "menu.script",
+        "icon": "script",
+        "path": "/script/"
+      },
+      {
+        "name": "menu.display",
+        "icon": "tv",
+        "path": "/device/display/"
+      },
+      {
+        "name": "menu.settings",
+        "icon": "settings",
+        "path": "/device/settings/"
+      },
+      {
+        "name": "menu.fs",
+        "icon": "storage",
+        "path": "/device/storage/"
+      },
+      {
+        "name": "menu.gpio",
+        "icon": "gpio",
+        "path": "/device/gpio/"
+      }
+    ],
+    "servicePages": [
+      "settings",
+      "storage",
+      "gpio"
+    ],
+    "dashboardCards": [
+      "button",
+      "date",
+      "dimmer",
+      "info",
+      "input",
+      "list",
+      "chart",
+      "palette"
+    ],
+    "locales": [
+      "ru",
+      "en"
+    ],
+    "disabledPages": [],
+    "droppedLocaleSections": [
+      "eth",
+      "modbus",
+      "serial"
+    ]
+  },
+  "warnings": []
+}
